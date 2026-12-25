@@ -8,41 +8,73 @@ function parseRuuvi(hex) {              // Datenformat 5 (RAWv2), ohne Herstelle
   if (t === -32768) return null;
   return { temp: t * 0.005, hum: h === 65535 ? null : h * 0.0025, volt: (p >> 5) === 2047 ? null : (p >> 5) / 1000 + 1.6 };
 }
-function parsePoints(hex) {
-  const b = bytes(hex), v = new DataView(b.buffer), out = [];
-  for (let i = 0; i + 12 <= b.length; i += 12)
-    out.push({ t: v.getUint32(i, true), lat: v.getInt32(i + 4, true) / 1e6, lon: v.getInt32(i + 8, true) / 1e6 });
-  return out;
-}
 function meters(a, b) {
   const k = Math.PI / 180, x = (b.lon - a.lon) * k * Math.cos((a.lat + b.lat) * k / 2), y = (b.lat - a.lat) * k;
   return Math.hypot(x, y) * 6371000;
 }
 const day = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-const emptyState = () => ({ days: {}, last: null, trip: [], sets: [], mounts: [], odo: null, names: {} });
-function addPoints(s, pts) {
-  for (const p of pts) {
-    if (s.last && p.t <= s.last.t) continue;
-    if (s.last) {
-      const dt = p.t - s.last.t, d = meters(s.last, p);
-      if (dt > 600) s.trip = [];                       // neue Fahrt
-      else if (d / dt <= 50) {                         // Ausreisser ueber 180 km/h verwerfen
-        const k = day(new Date(p.t * 1000));
-        s.days[k] = (s.days[k] || 0) + d / 1000;
-      }
-    }
-    s.last = p;
-    s.trip.push([p.lat, p.lon]);
-    if (s.trip.length > 3000) s.trip.shift();
-  }
+const dayStart = d => new Date(d + 'T00:00').getTime();
+const emptyState = () => ({ days: {}, names: {}, sets: [], mounts: [], readings: [], trips: [], home: null });
+
+function migrate(old) {                                 // Daten aus Version 1.x uebernehmen
+  const s = Object.assign(emptyState(), old);
+  if (s.odo) s.readings.push({ t: dayStart(s.odo.date) + 86399000, km: s.odo.km });
+  delete s.odo;
+  s.mounts = s.mounts.map(m => m.from == null ? m : { id: m.id, t: m.from === '0000' ? 0 : dayStart(m.from) });
   return s;
 }
-const sumKm = (s, prefix) => Object.entries(s.days).reduce((a, [d, km]) => d.startsWith(prefix) ? a + km : a, 0);
-function mountedOn(s, d) {                              // welcher Reifensatz an Tag d
-  let id = null;
-  for (const m of s.mounts) if (m.from <= d) id = m.id;
-  return id;
+
+// --- Strecken. leg = { key: 'lat,lon,lat,lon', km, src: 'est' | 'route' | 'manual' }
+const routeKey = (a, b) => [a.lat, a.lon, b.lat, b.lon].map(x => x.toFixed(5)).join(',');
+function legFor(old, a, b) {
+  if (old && old.src === 'manual' && !old.key) return old;
+  if (!a) return null;
+  const key = routeKey(a, b);
+  return old && old.key === key ? old : { key, km: meters(a, b) / 1000 * 1.3, src: 'est' };
 }
-const setKm = (s, id) => Object.entries(s.days).reduce((a, [d, km]) => mountedOn(s, d) === id ? a + km : a, 0);
-const odometer = s => s.odo && s.odo.km + Object.entries(s.days).reduce((a, [d, km]) => d > s.odo.date ? a + km : a, 0);
-if (typeof module !== 'undefined') module.exports = { parseRuuvi, parsePoints, meters, addPoints, sumKm, setKm, mountedOn, odometer, emptyState, day };
+function syncLegs(trip) {                               // nach jeder Aenderung an einer Reise aufrufen
+  trip.stops.sort((a, b) => a.t - b.t);
+  let from = trip.from;
+  for (const p of trip.stops) {
+    if (p.lat == null) { if (!p.leg || p.leg.src !== 'manual') p.leg = null; continue; }
+    p.leg = legFor(p.leg, from, p);
+    from = p;
+  }
+  const last = trip.stops[trip.stops.length - 1];
+  if (trip.done && last) trip.doneT = Math.max(trip.doneT || 0, last.t + 1);
+  trip.homeLeg = trip.done && trip.from && from !== trip.from ? legFor(trip.homeLeg, from, trip.from) : null;
+}
+const setManual = (p, km) => { p.leg = { key: p.leg ? p.leg.key : '', km, src: 'manual' }; };
+const tripLegs = t => t.stops.map(p => ({ t: p.t, leg: p.leg })).concat({ t: t.doneT, leg: t.homeLeg }).filter(x => x.leg);
+const tripKm = t => tripLegs(t).reduce((a, x) => a + x.leg.km, 0);
+const pending = s => [].concat(...s.trips.map(tripLegs)).map(x => x.leg).filter(l => l.src === 'est');
+const legs = s => Object.entries(s.days).map(([d, km]) => ({ t: dayStart(d) + 43200000, km }))
+  .concat(...s.trips.map(t => tripLegs(t).map(x => ({ t: x.t, km: x.leg.km }))));
+const kmBetween = (s, a, b) => legs(s).reduce((sum, l) => l.t > a && l.t <= b ? sum + l.km : sum, 0);
+const sumKm = (s, prefix) => legs(s).reduce((a, l) => day(new Date(l.t)).startsWith(prefix) ? a + l.km : a, 0);
+const monthsOf = s => [...new Set(legs(s).map(l => day(new Date(l.t)).slice(0, 7)))].sort().reverse();
+
+// --- Tacho: ein eingetragener Stand gilt, dazwischen zaehlen die Strecken
+function odoAt(s, t) {
+  const before = s.readings.filter(r => r.t <= t).pop();
+  if (before) return before.km + kmBetween(s, before.t, t);
+  const next = s.readings[0];
+  return next ? next.km - kmBetween(s, t, next.t) : kmBetween(s, -Infinity, t);
+}
+function addReading(s, t, km) {                         // false, wenn der Stand nicht zu den Nachbarn passt
+  const others = s.readings.filter(r => r.t !== t);
+  if (others.some(r => r.t < t ? r.km > km : r.km < km)) return false;
+  s.readings = others.concat({ t, km }).sort((a, b) => a.t - b.t);
+  return true;
+}
+const odometer = s => s.readings.length ? odoAt(s, Infinity) : null;
+const mountsByTime = s => s.mounts.slice().sort((a, b) => a.t - b.t);
+const mountedOn = (s, t) => { const m = mountsByTime(s).filter(x => x.t <= t).pop(); return m ? m.id : null; };
+const setKm = (s, id) => mountsByTime(s).reduce((sum, m, i, all) =>
+  m.id === id ? sum + Math.max(0, odoAt(s, i + 1 < all.length ? all[i + 1].t : Infinity) - odoAt(s, m.t)) : sum, 0);
+
+function rating(p) {                                    // Durchschnitt der vergebenen Sterne
+  const v = Object.values(p.stars || {}).filter(Boolean);
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+}
+if (typeof module !== 'undefined') module.exports = { parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating };

@@ -6,26 +6,19 @@ import android.bluetooth.*;
 import android.bluetooth.le.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.*;
-import android.view.WindowManager;
+import android.view.*;
 import android.webkit.*;
-import java.io.IOException;
-import java.util.UUID;
+import java.io.*;
 
 public class MainActivity extends Activity {
     static final String BASE = "https://app.biggi/";
-    static final UUID SERVICE = UUID.fromString("b1661000-5c3a-4a7e-9d2b-0a1f6c2e7b10");
-    static final UUID CTRL = UUID.fromString("b1661001-5c3a-4a7e-9d2b-0a1f6c2e7b10");
-    static final UUID DATA = UUID.fromString("b1661002-5c3a-4a7e-9d2b-0a1f6c2e7b10");
-    static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+    static final int CAMERA = 2, EXPORT = 3, IMPORT = 4;
 
     WebView web;
     BluetoothAdapter bt;
     BluetoothLeScanner scanner;
-    BluetoothDevice logger;
-    BluetoothGatt gatt;
-    boolean waitingForBond;
-    long since;
     final Handler handler = new Handler(Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle state) {
@@ -47,21 +40,29 @@ public class MainActivity extends Activity {
                 if (!url.startsWith(BASE)) return null;
                 String name = url.substring(BASE.length());
                 String type = name.endsWith(".js") ? "application/javascript" : name.endsWith(".css") ? "text/css" : "text/html";
-                try { return new WebResourceResponse(type, "UTF-8", getAssets().open(name)); }
+                try {
+                    if (name.matches("photos/" + Files.PHOTO))
+                        return new WebResourceResponse("image/jpeg", null, new FileInputStream(new File(getFilesDir(), name)));
+                    return new WebResourceResponse(type, "UTF-8", getAssets().open(name));
+                }
                 catch (IOException e) { return null; }
             }
         });
         setContentView(web);
         web.loadUrl(BASE + "index.html");
         bt = ((BluetoothManager) getSystemService(BLUETOOTH_SERVICE)).getAdapter();
-        registerReceiver(bondReceiver, new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED));
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 1);
     }
 
+    /** Vollbild ohne Android-Leisten; nach Tastatur, Dialog oder Kamera erneut setzen. */
+    @Override public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
     @Override protected void onResume() { super.onResume(); startScan(); }
     @Override protected void onPause() { stopScan(); super.onPause(); }
-    @Override protected void onDestroy() { unregisterReceiver(bondReceiver); finishSync(null); super.onDestroy(); }
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { startScan(); }
 
     void js(final String call) {
@@ -90,22 +91,42 @@ public class MainActivity extends Activity {
             if (rec == null) return;
             byte[] ruuvi = rec.getManufacturerSpecificData(0x0499);
             if (ruuvi != null) js("app.ruuvi('" + r.getDevice().getAddress() + "','" + hex(ruuvi) + "')");
-            boolean isLogger = "BIGGI-GPS".equals(rec.getDeviceName())
-                    || (rec.getServiceUuids() != null && rec.getServiceUuids().contains(new ParcelUuid(SERVICE)));
-            if (isLogger) { logger = r.getDevice(); js("app.loggerSeen()"); }
         }
     };
 
     class Bridge {
-        @JavascriptInterface public void sync(final String sinceText) {
-            handler.post(new Runnable() { public void run() {
-                if (gatt != null) return;
-                if (logger == null) { status("Logger nicht in Reichweite"); js("app.syncDone(false)"); return; }
-                since = Long.parseLong(sinceText);
-                status("Verbinde mit Logger…");
-                gatt = logger.connectGatt(MainActivity.this, false, gattCb, BluetoothDevice.TRANSPORT_LE);
-                arm(30000);
-            }});
+        @JavascriptInterface public void takePhoto() {
+            Intent i = new Intent("android.media.action.IMAGE_CAPTURE");
+            i.putExtra("output", PhotoProvider.URI);
+            i.setClipData(ClipData.newRawUri("", PhotoProvider.URI));
+            i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            PhotoProvider.file(MainActivity.this).delete();
+            open(i, CAMERA);
+        }
+        @JavascriptInterface public void deletePhoto(String name) {
+            if (name.matches(Files.PHOTO)) new File(Files.photos(MainActivity.this), name).delete();
+        }
+        @JavascriptInterface public void exportBackup(String json, String fileName) {
+            try { Files.write(exportFile(), json); }
+            catch (IOException e) { message("Sicherung fehlgeschlagen"); return; }
+            open(document(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").putExtra(Intent.EXTRA_TITLE, fileName), EXPORT);
+        }
+        @JavascriptInterface public void importBackup() {
+            open(document(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), IMPORT);
+        }
+        /** Ergebnis abholen (Dateiname oder Sicherung). Bleibt liegen, falls Android die App waehrend der Kamera beendet hat. */
+        @JavascriptInterface public String takePending(String kind) {
+            File f = pendingFile(kind);
+            if (!kind.matches("photo|import") || !f.exists()) return "";
+            try (InputStream in = new FileInputStream(f)) { return Files.read(in); }
+            catch (IOException e) { return ""; }
+            finally { f.delete(); }
+        }
+        @JavascriptInterface public String battery() {
+            Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            int scale = i == null ? 0 : i.getIntExtra(BatteryManager.EXTRA_SCALE, 0);
+            if (scale <= 0) return "";
+            return i.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / scale + (i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0 ? "+" : "");
         }
         @JavascriptInterface public void keepOn(final boolean on) {
             handler.post(new Runnable() { public void run() {
@@ -115,83 +136,37 @@ public class MainActivity extends Activity {
         }
     }
 
-    final Runnable timeout = new Runnable() { public void run() { finishSync("Abruf abgebrochen (Zeit abgelaufen)"); } };
-    void arm(long ms) { handler.removeCallbacks(timeout); handler.postDelayed(timeout, ms); }
-
-    void finishSync(String error) {
-        handler.removeCallbacks(timeout);
-        waitingForBond = false;
-        if (gatt == null) return;
-        gatt.disconnect();
-        gatt.close();
-        gatt = null;
-        if (error != null) status(error);
-        js("app.syncDone(" + (error == null) + ")");
+    File pendingFile(String kind) { return new File(getFilesDir(), "pending-" + kind); }
+    File exportFile() { return new File(getFilesDir(), "export.json"); }
+    void message(String text) { js("app.message('" + text + "')"); }
+    static Intent document(String action) { return new Intent(action).addCategory(Intent.CATEGORY_OPENABLE); }
+    void open(Intent i, int code) {
+        try { startActivityForResult(i, code); }
+        catch (ActivityNotFoundException e) { message(code == CAMERA ? "Keine Kamera-App gefunden" : "Keine Datei-App gefunden"); }
     }
 
-    void request() {
-        BluetoothGattCharacteristic c = gatt.getService(SERVICE).getCharacteristic(CTRL);
-        long s = since;
-        c.setValue(new byte[]{(byte) s, (byte) (s >> 8), (byte) (s >> 16), (byte) (s >> 24)});
-        status("Lade Fahrten…");
-        gatt.writeCharacteristic(c);
-        arm(30000);
+    @Override protected void onActivityResult(final int code, int result, Intent data) {
+        if (result != RESULT_OK) return;
+        final Uri uri = data == null ? null : data.getData();
+        new Thread() { @Override public void run() {
+            try {
+                if (code == CAMERA) {
+                    Files.write(pendingFile("photo"), Files.storePhoto(MainActivity.this));
+                    js("app.pendingReady()");
+                } else if (code == EXPORT && uri != null) {
+                    try (InputStream in = new FileInputStream(exportFile())) { Files.exportZip(MainActivity.this, Files.read(in), uri); }
+                    exportFile().delete();
+                    message("Sicherung gespeichert");
+                } else if (code == IMPORT && uri != null) {
+                    Files.write(pendingFile("import"), Files.importZip(MainActivity.this, uri));
+                    js("app.pendingReady()");
+                }
+            } catch (Exception e) {
+                message(code == CAMERA ? "Foto konnte nicht gespeichert werden" : code == EXPORT ? "Sicherung fehlgeschlagen"
+                        : "Das ist keine lesbare BIGGI-Sicherung");
+            }
+        }}.start();
     }
-
-    final BroadcastReceiver bondReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) {
-            int s = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1);
-            if (!waitingForBond || gatt == null) return;
-            if (s == BluetoothDevice.BOND_BONDED) { waitingForBond = false; request(); }
-            else if (s == BluetoothDevice.BOND_NONE) finishSync("Kopplung fehlgeschlagen (PIN prüfen)");
-        }
-    };
-
-    // Callbacks laufen auf einem Bluetooth-Thread, deshalb alles auf den Handler
-    final BluetoothGattCallback gattCb = new BluetoothGattCallback() {
-        @Override public void onConnectionStateChange(final BluetoothGatt g, final int st, final int state) {
-            handler.post(new Runnable() { public void run() {
-                if (g != gatt) return;
-                if (state == BluetoothProfile.STATE_CONNECTED && st == 0) g.requestMtu(247);
-                else finishSync("Verbindung zum Logger verloren");
-            }});
-        }
-        @Override public void onMtuChanged(final BluetoothGatt g, int mtu, int st) {
-            handler.post(new Runnable() { public void run() { if (g == gatt) g.discoverServices(); }});
-        }
-        @Override public void onServicesDiscovered(final BluetoothGatt g, int st) {
-            handler.post(new Runnable() { public void run() {
-                if (g != gatt) return;
-                BluetoothGattService svc = g.getService(SERVICE);
-                if (svc == null) { finishSync("Logger-Dienst nicht gefunden"); return; }
-                BluetoothGattCharacteristic data = svc.getCharacteristic(DATA);
-                g.setCharacteristicNotification(data, true);
-                BluetoothGattDescriptor d = data.getDescriptor(CCCD);
-                d.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
-                g.writeDescriptor(d);
-            }});
-        }
-        @Override public void onDescriptorWrite(final BluetoothGatt g, BluetoothGattDescriptor d, int st) {
-            handler.post(new Runnable() { public void run() {
-                if (g != gatt) return;
-                if (g.getDevice().getBondState() == BluetoothDevice.BOND_BONDED) request();
-                else { waitingForBond = true; status("Bitte PIN eingeben"); arm(90000); g.getDevice().createBond(); }
-            }});
-        }
-        @Override public void onCharacteristicWrite(final BluetoothGatt g, BluetoothGattCharacteristic c, final int st) {
-            handler.post(new Runnable() { public void run() {
-                if (g == gatt && st != 0) finishSync("Logger hat den Abruf abgelehnt (" + st + ")");
-            }});
-        }
-        @Override public void onCharacteristicChanged(final BluetoothGatt g, BluetoothGattCharacteristic c) {
-            final byte[] v = c.getValue().clone();
-            handler.post(new Runnable() { public void run() {
-                if (g != gatt) return;
-                if (v.length == 1 && v[0] == (byte) 0xFF) finishSync(null);
-                else { js("app.points('" + hex(v) + "')"); arm(30000); }
-            }});
-        }
-    };
 
     static String hex(byte[] b) {
         StringBuilder s = new StringBuilder(b.length * 2);

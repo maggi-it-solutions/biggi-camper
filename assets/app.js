@@ -1,12 +1,12 @@
 const $ = id => document.getElementById(id);
-const bridge = window.Android || { sync() {}, keepOn() {} };
+const bridge = window.Android || { takePhoto() {}, takePending() { return ''; }, deletePhoto() {}, exportBackup() {}, importBackup() {}, keepOn() {}, battery() { return ''; } };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
-const save = () => { try { localStorage.setItem('state', JSON.stringify(state)); localStorage.setItem('tags', JSON.stringify(tags)); } catch (e) {} };
-const state = Object.assign(emptyState(), load('state', {}));
+const save = () => { try { localStorage.setItem('state', JSON.stringify(state)); localStorage.setItem('tags', JSON.stringify(tags)); } catch (e) { app.message('Speichern fehlgeschlagen. Bitte Sicherung erstellen.'); } };
+const state = migrate(load('state', {}));
 const tags = load('tags', {});
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const num = (n, d = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
-let syncing = false, lastTry = 0, map, marker, line, camps, here = null;
+let map, marker, stopLayer, camps, picking = null, here = null;
 
 function spark(hist) {
   if (hist.length < 2) return '<div class="sub">Verlauf entsteht, solange die App läuft</div>';
@@ -33,16 +33,18 @@ function drawKm() {
   $('monthName').textContent = now.toLocaleString('de-DE', { month: 'long' });
   $('kmMonth').textContent = num(sumKm(state, month)) + ' km';
   $('kmYear').textContent = year + ': ' + num(sumKm(state, year)) + ' km';
-  $('lastSync').textContent = state.last ? 'Letzter Punkt: ' + new Date(state.last.t * 1000).toLocaleString('de-DE') : 'Noch keine Fahrten';
-  const months = [...new Set(Object.keys(state.days).map(d => d.slice(0, 7)))].sort().reverse().slice(0, 18);
+  const stops = [].concat(...state.trips.map(t => t.stops)).sort((a, b) => b.t - a.t), last = stops[0];
+  $('lastStop').textContent = last ? (last.place || 'Stopp') + ' · ' + new Date(last.t).toLocaleDateString('de-DE') : 'Noch keine Einträge';
+  const months = monthsOf(state).slice(0, 18);
   const max = Math.max(1, ...months.map(m => sumKm(state, m)));
   $('months').innerHTML = months.map(m => `<div class="bar"><span>${m.slice(5)}/${m.slice(0, 4)}</span><i style="width:${sumKm(state, m) / max * 55}%"></i>${num(sumKm(state, m))} km</div>`).join('') || '<div class="sub">Noch keine Daten</div>';
   const o = odometer(state);
   $('odo').textContent = o == null ? '–' : num(o) + ' km';
-  const active = mountedOn(state, day(now));
+  const active = mountedOn(state, Infinity);
   $('sets').innerHTML = state.sets.map(s => `<div class="row"><span style="margin-right:auto">${esc(s.name)}: <b>${num(setKm(state, s.id))} km</b></span>
     ${s.id === active ? '<span class="sub">montiert</span>' : `<button data-mount="${s.id}">Montieren</button>`}
-    <button data-del="${s.id}">Löschen</button></div>`).join('');
+    <button data-del="${s.id}">Löschen</button></div>`).join('') || '<div class="sub">Noch kein Reifensatz eingetragen</div>';
+  $('readings').innerHTML = state.readings.slice(-5).reverse().map(r => `<div class="row"><span class="sub" style="margin-right:auto">${new Date(r.t).toLocaleDateString('de-DE')}: ${num(r.km)} km</span><button data-rdel="${r.t}">Löschen</button></div>`).join('');
 }
 const app = {
   ruuvi(mac, hex) {
@@ -56,34 +58,43 @@ const app = {
       save();
     }
   },
-  loggerSeen() {
-    if (!syncing && Date.now() - lastTry > 300000) app.sync();
-  },
-  sync() {
-    if (syncing) return;
-    syncing = true; lastTry = Date.now();
-    bridge.sync(String(state.last ? state.last.t : 0));
-  },
-  points(hex) { addPoints(state, parsePoints(hex)); },
-  syncDone(ok) {
-    syncing = false; save(); drawKm(); drawMap();
-    if (ok) app.status('Abgerufen um ' + new Date().toLocaleTimeString('de-DE').slice(0, 5));
-  },
+  message(text) { $('toast').textContent = text; $('toast').style.display = 'block'; clearTimeout(app.timer); app.timer = setTimeout(() => { $('toast').style.display = ''; }, 5000); },
   status(text) { $('status').textContent = text; }
 };
 function drawMap() {
   if (!map) return;
-  const p = here || (state.last && [state.last.lat, state.last.lon]);
-  line.setLatLngs(state.trip);
-  if (p) { marker.setLatLng(p).addTo(map); map.setView(p, Math.max(map.getZoom(), 12)); }
+  stopLayer.clearLayers();
+  for (const t of state.trips) {
+    const pts = t.stops.filter(p => p.lat != null), at = p => [p.lat, p.lon];
+    const way = (t.from ? [t.from] : []).concat(pts, t.done && t.from ? [t.from] : []);
+    L.polyline(way.map(at), { color: '#e0672f', weight: 3, dashArray: '6 8' }).addTo(stopLayer);
+    for (const p of pts) {
+      const r = rating(p);
+      L.circleMarker(at(p), { radius: 9, color: '#e0672f', fillOpacity: .9 }).addTo(stopLayer)
+        .bindTooltip(r ? '★ ' + num(r, 1) : esc(p.place || 'Stopp'), { permanent: true, direction: 'top', offset: [0, -8] })
+        .bindPopup(`<b>${esc(p.place || 'Stopp')}</b><br>${new Date(p.t).toLocaleDateString('de-DE')}${p.price == null ? '' : '<br>' + num(p.price, 2) + ' € pro Nacht'}${p.notes ? '<br>' + esc(p.notes) : ''}`);
+    }
+  }
+  if (here) marker.setLatLng(here).addTo(map);
+}
+function pickOnMap(text, start, done) {                 // naechstes Antippen der Karte liefert den Ort
+  show('mapp'); picking = done; $('mapInfo').textContent = text;
+  if (start && start.lat != null) map.setView([start.lat, start.lon], 13);
 }
 function initMap() {
   if (map) { map.invalidateSize(); return; }
-  map = L.map('map').setView([50.1, 8.3], 6);
+  const last = [].concat(...state.trips.map(t => t.stops)).filter(p => p.lat != null).sort((a, b) => b.t - a.t)[0] || state.home;
+  map = L.map('map').setView(last ? [last.lat, last.lon] : [50.1, 8.3], last ? 10 : 6);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap-Mitwirkende' }).addTo(map);
-  line = L.polyline([], { color: '#e0672f', weight: 4 }).addTo(map);
+  stopLayer = L.layerGroup().addTo(map);
   marker = L.circleMarker([0, 0], { radius: 9, color: '#1661c9', fillOpacity: 1 });
   camps = L.layerGroup().addTo(map);
+  map.on('click', e => {
+    if (!picking) return;
+    const done = picking, c = e.latlng.wrap();
+    picking = null; $('mapInfo').textContent = '';
+    done({ lat: c.lat, lon: c.lng });
+  });
   drawMap();
 }
 $('campBtn').onclick = async () => {
@@ -106,39 +117,55 @@ $('campBtn').onclick = async () => {
 $('hereBtn').onclick = () => {
   $('mapInfo').textContent = 'Suche Standort…';
   navigator.geolocation.getCurrentPosition(
-    p => { here = [p.coords.latitude, p.coords.longitude]; $('mapInfo').textContent = ''; drawMap(); },
+    p => { here = [p.coords.latitude, p.coords.longitude]; $('mapInfo').textContent = ''; drawMap(); map.setView(here, 13); },
     () => { $('mapInfo').textContent = 'Kein Standort'; }, { enableHighAccuracy: true, timeout: 60000 });
 };
-document.querySelector('nav').onclick = e => {
-  const p = e.target.dataset.p;
-  if (!p) return;
+function show(p) {
+  if (picking) { picking = null; $('mapInfo').textContent = ''; }
   document.querySelectorAll('nav button, main').forEach(x => x.classList.toggle('on', x.dataset.p === p || x.id === p));
   if (p === 'mapp') initMap();
-};
-$('syncBtn').onclick = () => { lastTry = 0; app.sync(); };
+}
+document.querySelector('nav').onclick = e => { if (e.target.dataset.p) show(e.target.dataset.p); };
 $('keep').onclick = () => { state.keep = !state.keep; save(); applyKeep(); };
 const applyKeep = () => { $('keep').classList.toggle('on', !!state.keep); bridge.keepOn(!!state.keep); };
 $('tags').onchange = e => { state.names[e.target.dataset.mac] = e.target.value.trim(); save(); e.target.blur(); drawTags(); };
+// Datum heute = jetzt, sonst Tagesbeginn
+const dateValue = id => { const v = $(id).value; return !v || v >= day(new Date()) ? Date.now() : dayStart(v); };
+const kmValue = id => { const v = $(id).value; return v !== '' && Number(v) >= 0 ? Number(v) : null; };
+function reading(t, km) {
+  if (addReading(state, t, km)) return true;
+  app.message('Der Tachostand passt nicht zu den anderen Einträgen. Bitte Datum und Kilometer prüfen.');
+  return false;
+}
 $('odoBtn').onclick = () => {
-  const km = Number($('odoIn').value);
-  if (km > 0) { state.odo = { km, date: day(new Date()) }; $('odoIn').value = ''; save(); drawKm(); }
+  const km = kmValue('odoIn');
+  if (km != null && reading(Date.now(), km)) { $('odoIn').value = ''; save(); drawKm(); }
 };
+$('setDate').value = day(new Date());
 $('setBtn').onclick = () => {
-  const name = $('setIn').value.trim();
-  if (!name) return;
-  const id = Date.now();
-  state.sets.push({ id, name });
-  if (!state.mounts.length) state.mounts.push({ id, from: '0000' });    // erster Satz gilt als montiert
-  $('setIn').value = ''; save(); drawKm();
+  const name = $('setIn').value.trim(), km = kmValue('setKm'), t = dateValue('setDate');
+  if (!name || km == null) { app.message('Bitte Name und Tachostand eintragen'); return; }
+  if (!reading(t, km)) return;
+  let s = state.sets.find(x => x.name === name);
+  if (!s) state.sets.push(s = { id: Date.now(), name });
+  state.mounts = state.mounts.filter(m => m.t !== t).concat({ id: s.id, t });
+  $('setIn').value = $('setKm').value = ''; $('setDate').value = day(new Date()); save(); drawKm();
 };
 $('sets').onclick = e => {
   const { mount, del } = e.target.dataset;
-  if (mount) state.mounts.push({ id: Number(mount), from: day(new Date()) });
-  if (del && confirm('Reifensatz löschen?')) {
-    state.sets = state.sets.filter(s => s.id !== Number(del));
-    state.mounts = state.mounts.filter(m => m.id !== Number(del));
-  }
-  if (mount || del) { save(); drawKm(); }
+  if (mount) { $('setIn').value = state.sets.find(s => s.id === Number(mount)).name; $('setKm').focus(); }
+  if (del && confirm('Reifensatz löschen?')) { state.sets = state.sets.filter(s => s.id !== Number(del)); save(); drawKm(); }
 };
-applyKeep(); drawTags(); drawKm();
+$('readings').onclick = e => {
+  const t = e.target.dataset.rdel;
+  if (t && confirm('Diesen Tachostand löschen?')) { state.readings = state.readings.filter(r => r.t !== Number(t)); save(); drawKm(); }
+};
+function drawHeader() {                                 // Android meldet '85' oder '85+' (laedt)
+  const b = bridge.battery(), pct = parseInt(b, 10);
+  $('today').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  $('battery').textContent = b ? 'Akku ' + pct + ' %' + (b.endsWith('+') ? ' (lädt)' : '') : '';
+  $('battery').classList.toggle('low', pct <= 20 && !b.endsWith('+'));
+}
+drawHeader(); setInterval(drawHeader, 30000);
+applyKeep(); drawTags();
 setInterval(drawTags, 3000);

@@ -6,7 +6,7 @@
 html,body{height:100%;background:#101418;color:#eef2f4;font:18px/1.35 sans-serif}
 body{display:flex;flex-direction:column}
 nav{display:flex;gap:8px;padding:10px;align-items:center}
-nav b{margin-right:auto;font-size:22px;letter-spacing:2px;color:#f2a93b}
+nav b{font-size:22px;letter-spacing:2px;color:#f2a93b}
 button{background:#222b33;color:inherit;border:0;border-radius:10px;padding:12px 18px;font:inherit}
 button.on{background:#f2a93b;color:#101418}
 main{flex:1;min-height:0;overflow:auto;padding:0 10px 10px;display:none}
@@ -16,32 +16,60 @@ main.on{display:block}
 h2{font-size:15px;font-weight:600;color:#93a4b0;margin-bottom:6px}
 .big{font-size:56px;font-weight:700;line-height:1.1}
 .sub{color:#93a4b0}
-svg{width:100%;height:60px;margin-top:8px}
+#today{margin-left:8px}#battery{margin:0 auto 0 12px;color:#93a4b0}#battery.low{color:#ff7b6b;font-weight:700}
+.card svg{width:100%;height:60px;margin-top:8px}
 input{background:#101418;color:inherit;border:1px solid #3a4650;border-radius:8px;padding:10px;font:inherit;max-width:100%}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
 .bar{display:flex;gap:10px;align-items:center;margin:4px 0}
 .bar span:first-child{width:80px}.bar i{height:14px;background:#f2a93b;border-radius:4px}
 #map{height:calc(100% - 60px);border-radius:14px}
 .leaflet-popup-content{color:#101418}
+select,textarea{background:#101418;color:inherit;border:1px solid #3a4650;border-radius:8px;padding:10px;font:inherit}
+textarea{flex:1}
+.right{margin-left:auto}.lbl{width:80px;color:#93a4b0}.short{width:110px}
+#form,#trips .card{margin-bottom:10px}
+#form img{width:100%;max-height:320px;object-fit:cover;border-radius:10px}
+.stars button{background:none;padding:6px 8px;font-size:28px;color:#3a4650}.stars button.lit{color:#f2a93b}
+.title{flex:1;font-size:20px;font-weight:700;border-color:transparent;padding-left:0;background:none}
+.stop{display:flex;gap:14px;padding:12px 0;border-top:1px solid #2a343c}
+.stop img,.noimg{width:130px;height:95px;object-fit:cover;border-radius:10px;background:#222b33;flex:none}
+.grade{color:#f2a93b;margin-left:10px}.notes{white-space:pre-wrap}
+.ret{border-top:1px solid #2a343c;padding-top:12px}.ret input{width:24px;height:24px}
+#toast{display:none;position:fixed;left:50%;bottom:30px;transform:translateX(-50%);z-index:2000;background:#f2a93b;color:#101418;border-radius:10px;padding:14px 20px}
 </style></head><body>
-<nav><b>BIGGI</b><button data-p="home" class="on">Übersicht</button><button data-p="km">Kilometer</button><button data-p="mapp">Karte</button></nav>
+<nav><b>BIGGI</b><span id="today"></span><span id="battery"></span><button data-p="home" class="on">Übersicht</button><button data-p="diary">Tagebuch</button><button data-p="km">Kilometer</button><button data-p="mapp">Karte</button></nav>
 <main id="home" class="on">
   <div class="grid" id="tags"></div>
   <div class="grid" style="margin-top:10px">
     <div class="card"><h2>Kilometer <span id="monthName"></span></h2><div class="big" id="kmMonth"></div><div class="sub" id="kmYear"></div></div>
-    <div class="card"><h2>GPS-Logger</h2><div id="status">Suche…</div><div class="sub" id="lastSync"></div>
-      <div class="row"><button id="syncBtn">Jetzt abrufen</button><button id="keep">Display anlassen</button></div></div>
+    <div class="card"><h2>Tagebuch</h2><div id="lastStop"></div><div class="sub" id="status"></div>
+      <div class="row"><button id="newBtn">+ Neuer Stopp</button><button id="keep">Display anlassen</button></div></div>
   </div>
 </main>
+<main id="diary">
+  <div class="row" style="margin:0 0 10px"><button id="newBtn2" class="on">+ Neuer Stopp</button>
+    <select id="sort" class="right" aria-label="Sortierung"><option value="date">Nach Datum</option><option value="rating">Nach Note</option></select></div>
+  <div class="card" id="form" style="display:none"></div>
+  <div id="trips"></div>
+  <div class="grid">
+    <div class="card"><h2>Zuhause</h2><div id="homeInfo"></div><div class="row"><button id="homeHere">Ich bin zu Hause</button><button id="homeMap">Auf Karte wählen</button></div></div>
+    <div class="card"><h2>Sicherung</h2><div class="sub">Tagebuch, Kilometer und Fotos liegen nur auf diesem Tablet.</div><div class="row"><button id="expBtn">Sichern</button><button id="impBtn">Wiederherstellen</button></div></div>
+  </div>
+  <div class="sub">Strecken: OSRM, Daten © OpenStreetMap-Mitwirkende. Zur Berechnung werden die Koordinaten der Stopps und von Zuhause übertragen.</div>
+</main>
 <main id="km"><div class="grid">
-  <div class="card"><h2>Monate</h2><div id="months"></div></div>
+  <div class="card"><h2>Monate (laut Tagebuch)</h2><div id="months"></div></div>
   <div>
     <div class="card"><h2>Tachostand</h2><div class="big" id="odo">–</div>
-      <div class="row"><input id="odoIn" type="number" inputmode="numeric" placeholder="aktueller Stand in km"><button id="odoBtn">Übernehmen</button></div></div>
+      <div class="row"><input id="odoIn" type="number" inputmode="numeric" placeholder="aktueller Stand in km"><button id="odoBtn">Übernehmen</button></div><div id="readings"></div></div>
     <div class="card" style="margin-top:10px"><h2>Reifensätze</h2><div id="sets"></div>
-      <div class="row"><input id="setIn" placeholder="z. B. Allwetterreifen"><button id="setBtn">Hinzufügen</button></div></div>
+      <h2 style="margin-top:16px">Reifen montiert</h2>
+      <div class="row"><span class="lbl">Satz</span><input id="setIn" placeholder="z. B. Allwetterreifen"></div>
+      <div class="row"><span class="lbl">Datum</span><input id="setDate" type="date"></div>
+      <div class="row"><span class="lbl">Tacho</span><input id="setKm" type="number" inputmode="numeric" placeholder="Stand in km"><button id="setBtn">Eintragen</button></div></div>
   </div>
 </div></main>
 <main id="mapp"><div class="row" style="margin:0 0 8px"><button id="campBtn">Campingplätze in 25 km laden</button><button id="hereBtn">Tablet-Standort</button><span class="sub" id="mapInfo"></span></div><div id="map"></div></main>
-<script src="leaflet.js"></script><script src="logic.js"></script><script src="app.js"></script>
+<div id="toast"></div>
+<script src="leaflet.js"></script><script src="logic.js"></script><script src="app.js"></script><script src="diary.js"></script>
 </body></html>

@@ -1,6 +1,8 @@
 # BIGGI Camper
 
-Android-App für das Camper-Tablet: RuuviTag-Temperaturen, Kilometer aus dem BIGGI-GPS-Logger (Bluetooth), Reifensätze und Karte mit Campingplätzen.
+Android-App für das Camper-Tablet: RuuviTag-Temperaturen, Reisetagebuch mit Fotos, Bewertungen und automatisch berechneten Strecken, Reifen-Kilometer und Karte mit Campingplätzen.
+
+Alle Daten liegen nur auf dem Tablet. Zur Streckenberechnung gehen die Koordinaten der Stopps und von Zuhause an den öffentlichen OSRM-Dienst.
 
 ## Updates
 
