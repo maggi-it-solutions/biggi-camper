@@ -23,7 +23,7 @@ h2{font-size:15px;font-weight:600;color:#93a4b0;margin-bottom:6px}
 .wxhead{display:flex;gap:12px;align-items:center}.wxhead h2{margin-right:auto}.wxhead button{padding:7px 14px}.wxhead .sub{font-size:14px}
 .wx{display:flex;gap:10px 20px;align-items:center;flex-wrap:wrap}.wx .days{display:flex;gap:16px;margin-left:auto;text-align:center;font-size:15px}
 .hints{display:flex;gap:10px;flex-wrap:wrap}.hint{flex:1;background:#f2a93b;color:#101418;border-radius:10px;padding:8px 12px;margin-top:8px;font-weight:700;font-size:16px}
-nav{flex-wrap:wrap}[hidden]{display:none}#back{margin-right:8px}.stack{display:flex;flex-direction:column;gap:10px;min-width:0}.stack .card{flex:1}
+nav{flex-wrap:wrap}#logo{cursor:pointer;padding:10px 24px 10px 0;margin-top:-10px;margin-bottom:-10px}#logo:active{opacity:.6}.stack{display:flex;flex-direction:column;gap:10px;min-width:0}.stack .card{flex:1}
 .tile{cursor:pointer}.tile:active{background:#26303a}.tile h2::after{content:"›";float:right;font-size:26px;line-height:.7;color:#f2a93b}
 @media(max-height:590px){nav{padding:6px 10px}nav button{padding:9px 14px}#home .card{padding:8px 12px}#home .card svg{height:32px;margin-top:4px}#home .sub{font-size:15px}.hint{padding:5px 10px;margin-top:5px}.wx{gap:2px 14px}.wx .days{gap:12px;font-size:14px}#home .wx .sub{font-size:14px}}
 #today{margin-left:8px;white-space:nowrap}#battery{white-space:nowrap;margin-left:12px;color:#93a4b0}#battery.low{color:#ff7b6b;font-weight:700}
@@ -48,7 +48,7 @@ textarea{flex:1}
 #toast{display:none;position:fixed;left:50%;bottom:30px;transform:translateX(-50%);z-index:2000;background:#f2a93b;color:#101418;border-radius:10px;padding:14px 20px}
 @media(max-width:940px){nav{gap:6px}nav button{padding:9px 12px;font-size:16px}#today{margin-left:4px;font-size:15px}#battery{margin-left:6px;font-size:15px}}
 </style></head><body>
-<nav><button id="back" data-p="home" hidden>‹ Übersicht</button><b>BIGGI</b><span id="today"></span><span id="battery"></span></nav>
+<nav><b id="logo" role="button" tabindex="0" aria-label="BIGGI, zum Hauptmenü">BIGGI</b><span id="today"></span><span id="battery"></span></nav>
 <main id="home" class="on">
   <div class="card" id="weather"></div>
   <div class="grid"><div id="tags"></div>

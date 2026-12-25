@@ -12,7 +12,7 @@
 - GPS-Logger entfällt. RuuviTags, Karte und bisherige Kilometer bleiben.
 - Sicherung: Export aller Daten und Fotos als ZIP, dazu Wiederherstellen (sonst wäre der Export keine Sicherung).
 - Die App läuft immer im Vollbild. In der Kopfzeile stehen Wochentag, Datum und Akkustand des Tablets.
-- Keine Menüleiste: Die Kacheln der Startseite führen in Tagebuch, Kilometer und Karte, ein Zurück-Knopf zurück.
+- Keine Menüleiste: Die Kacheln der Startseite führen in Tagebuch, Kilometer und Karte, ein Tipp auf den BIGGI-Schriftzug zurück.
 
 ## Nicht enthalten
 Abgleich mit dem Handy, mehrere Fotos je Stopp, Aufzeichnung der tatsächlich gefahrenen Strecke.

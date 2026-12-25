@@ -152,7 +152,6 @@ $('hereBtn').onclick = () => locateMap(false);
 function show(p) {
   if (picking) { picking = null; $('mapInfo').textContent = ''; }
   document.querySelectorAll('main').forEach(x => x.classList.toggle('on', x.id === p));
-  $('back').hidden = p === 'home';
   if (p === 'mapp') initMap();
 }
 // Kacheln der Startseite fuehren in die Bereiche; Knoepfe und Felder darin behalten ihre eigene Funktion
@@ -164,7 +163,7 @@ app.back = () => {                                      // true = erledigt, fals
   show(picking ? 'diary' : 'home');
   return true;
 };
-$('back').onclick = app.back;
+$('logo').onclick = () => show('home');
 $('keep').onclick = () => { state.keep = !state.keep; save(); applyKeep(); };
 const applyKeep = () => { $('keep').classList.toggle('on', !!state.keep); bridge.keepOn(!!state.keep); };
 $('tags').onchange = e => { state.names[e.target.dataset.mac] = e.target.value.trim(); save(); e.target.blur(); drawTags(); };
