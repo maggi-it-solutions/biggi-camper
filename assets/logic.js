@@ -6,7 +6,8 @@ function parseRuuvi(hex) {              // Datenformat 5 (RAWv2), ohne Herstelle
   const v = new DataView(b.buffer);
   const t = v.getInt16(1), h = v.getUint16(3), p = v.getUint16(13);
   if (t === -32768) return null;
-  return { temp: t * 0.005, hum: h === 65535 ? null : h * 0.0025, volt: (p >> 5) === 2047 ? null : (p >> 5) / 1000 + 1.6 };
+  const acc = [7, 9, 11].map(i => v.getInt16(i));
+  return { acc: acc.includes(-32768) ? null : acc.map(x => x / 1000), temp: t * 0.005, hum: h === 65535 ? null : h * 0.0025, volt: (p >> 5) === 2047 ? null : (p >> 5) / 1000 + 1.6 };
 }
 function meters(a, b) {
   const k = Math.PI / 180, x = (b.lon - a.lon) * k * Math.cos((a.lat + b.lat) * k / 2), y = (b.lat - a.lat) * k;
@@ -91,4 +92,53 @@ function weatherHints(w, now) {                         // now in Sekunden; nur 
   else if (rain) out.push('Fenster schließen: Regen ' + when(rain));
   return out;
 }
-if (typeof module !== 'undefined') module.exports = { parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating, weatherText, weatherHints };
+
+// --- Wasserwaage. In Ruhe zeigt der Beschleunigungsmesser nach oben. up, front, left sind Richtungen aus Sicht des RuuviTags.
+const WHEELBASE = 300, TRACK = 163;                     // VW T5 mit kurzem Radstand, in cm
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit = v => { const n = Math.sqrt(dot(v, v)); return v.map(x => x / n); };
+const across = (v, ...axes) => axes.reduce((r, a) => { const d = dot(r, a); return r.map((x, i) => x - d * a[i]); }, unit(v));
+function levelSetup(up, front, left) {                  // null, wenn zu wenig oder in dieselbe Richtung gekippt wurde
+  const u = unit(up), f = front && across(front, u), l = left && f && across(left, u, unit(f));
+  if ([f, l].some(x => x && dot(x, x) < 0.0064)) return null;
+  return { up: u, front: f && unit(f), left: l && unit(l) };
+}
+function levelZero(cal, acc) {                          // neuer Nullpunkt, Richtungen bleiben
+  const up = unit(acc), front = unit(across(cal.front, up));
+  return { up, front, left: unit(across(cal.left, up, front)) };
+}
+function levelNow(cal, acc) {                           // Grad, positiv = vorne bzw. links hoeher; wheels = cm zum Unterlegen
+  const g = unit(acc), sf = dot(g, cal.front), sl = dot(g, cal.left), deg = x => Math.asin(Math.max(-1, Math.min(1, x))) * 180 / Math.PI;
+  const front = deg(sf), left = deg(sl), f = Math.abs(front) < 0.5 ? 0 : sf * WHEELBASE / 2, l = Math.abs(left) < 0.5 ? 0 : sl * TRACK / 2;
+  const h = { vl: f + l, vr: f - l, hl: l - f, hr: -f - l }, top = Math.max(...Object.values(h)), wheels = {};
+  for (const k in h) wheels[k] = top - h[k];
+  return { front, left, wheels, side: Math.abs(2 * l), length: Math.abs(2 * f), ok: !f && !l };
+}
+const levelText = n => {
+  const parts = [n.side && (n.left < 0 ? 'links ' : 'rechts ') + Math.round(n.side) + '\u00a0cm', n.length && (n.front < 0 ? 'vorne ' : 'hinten ') + Math.round(n.length) + '\u00a0cm'].filter(Boolean).join(', ');
+  return n.ok ? 'Steht gerade' : parts[0].toUpperCase() + parts.slice(1) + ' anheben';
+};
+
+// --- Victron SmartShunt (Instant Readout): AES-128-CTR, Zaehler little endian, Nutzdaten passen in einen Block
+async function parseShunt(hex, key, subtle) {           // null bei falschem Schluessel oder unplausiblen Werten
+  const b = bytes(hex), k = bytes(key);
+  if (b.length < 23 || b[0] !== 0x10 || b[4] !== 2 || b[7] !== k[0]) return null;
+  const counter = new Uint8Array(16);
+  counter[0] = b[5]; counter[1] = b[6];
+  const aes = await subtle.importKey('raw', k, 'AES-CTR', false, ['decrypt']);
+  return shuntValues(new Uint8Array(await subtle.decrypt({ name: 'AES-CTR', counter, length: 64 }, aes, b.slice(8, 23))));
+}
+function shuntValues(d) {
+  const v = new DataView(d.buffer, d.byteOffset), u = i => v.getUint16(i, true), volt = v.getInt16(2, true);
+  const mix = d[8] | d[9] << 8 | d[10] << 16, cur = mix >> 2, last = v.getUint32(11, true), used = last & 0xfffff, soc = last >>> 20 & 0x3ff;
+  if (volt === 0x7fff || volt < 500 || volt > 7000 || soc > 1000 && soc !== 0x3ff) return null;
+  const starter = (mix & 3) === 0 && u(6) !== 0x7fff ? v.getInt16(6, true) / 100 : null;
+  return {
+    mins: u(0) === 0xffff ? null : u(0), volt: volt / 100, alarm: u(4),
+    starter: starter > 3 ? starter : null,              // Kabel nicht angeschlossen
+    amps: cur === 0x3fffff ? null : (cur & 0x200000 ? cur - 0x400000 : cur) / 1000,
+    used: used === 0xfffff ? null : used / 10, soc: soc === 0x3ff ? null : soc / 10
+  };
+}
+const duration = m => m < 90 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' Tage';
+if (typeof module !== 'undefined') module.exports = { levelSetup, levelZero, levelNow, levelText, parseShunt, shuntValues, duration, parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating, weatherText, weatherHints };

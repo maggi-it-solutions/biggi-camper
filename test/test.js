@@ -69,4 +69,36 @@ assert.deepStrictEqual(L.weatherHints(hours({}, {}, {}, { 5: 95 }), now), ['Mark
 assert.deepStrictEqual(L.weatherHints(hours({ 14: 90 }, {}, {}, {}), now), []);                     // zu weit weg
 assert.deepStrictEqual(L.weatherHints(hours({ 1: 90 }, {}, {}, {}), now + 3 * H), []);              // schon vorbei
 assert.strictEqual(L.weatherText(0), 'klar'); assert.strictEqual(L.weatherText(63), 'Regen'); assert.strictEqual(L.weatherText(999), '');
-console.log('OK');
+
+// Wasserwaage: RuuviTag beliebig eingebaut (hier hochkant und verdreht), Richtungen kommen nur aus dem Kippen
+near(r.acc[0], 0.004, 1e-9); near(r.acc[1], -0.004, 1e-9); near(r.acc[2], 1.036, 1e-9);
+const rad = x => x * Math.PI / 180;
+for (const [F, Q, U] of [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[0, 0.6, 0.8], [-1, 0, 0], [0, -0.8, 0.6]], [[1, 0, 0], [0, -1, 0], [0, 0, 1]]]) {   // vorne, links, oben; zuletzt gespiegelt
+  const g = (f, l) => { const a = Math.sin(rad(f)), b = Math.sin(rad(l)), c = Math.sqrt(1 - a * a - b * b); return [0, 1, 2].map(i => 1.02 * (a * F[i] + b * Q[i] + c * U[i])); };
+  const cal = L.levelSetup(g(0, 0), g(25, 4), g(-5, 25)), at = (f, l) => L.levelNow(cal, g(f, l));
+  assert.strictEqual(L.levelText(at(0.3, -0.3)), 'Steht gerade'); assert.deepStrictEqual(Object.values(at(0.3, -0.3).wheels), [0, 0, 0, 0]);
+  const w = L.levelNow(L.levelSetup(g(0, 0), g(25, 0), g(0, 25)), g(2, -3));                  // vorne hoeher, links tiefer
+  near(w.front, 2); near(w.left, -3); assert.strictEqual(L.levelText(w), 'Links 9\u00a0cm, hinten 10\u00a0cm anheben');
+  near(w.wheels.vr, 0); near(w.wheels.vl, 8.53); near(w.wheels.hr, 10.47); near(w.wheels.hl, 19);
+  assert.strictEqual(L.levelSetup(g(0, 0), g(2, 0)), null); assert.strictEqual(L.levelSetup(g(0, 0), g(25, 0), g(20, 0)), null);   // zu wenig, gleiche Richtung
+  const z = Object.assign(L.levelSetup(g(0, 0), g(25, 0), g(0, 25)), L.levelZero(L.levelSetup(g(0, 0), g(25, 0), g(0, 25)), g(3, 2)));
+  assert(L.levelNow(z, g(3, 2)).ok); near(L.levelNow(z, g(6, 2)).front, 3, 0.05); near(L.levelNow(z, g(3, 5)).left, 3, 0.05);
+}
+
+// SmartShunt: Testdaten aus dem Projekt victron-ble (gemeinfrei)
+const raw = h => Uint8Array.from(h.match(/../g), x => parseInt(x, 16));
+const full = L.shuntValues(raw('ffffe50400000000030000f40140df03'));
+assert.deepStrictEqual(full, { mins: null, volt: 12.53, alarm: 0, starter: null, amps: 0, used: 50, soc: 50 });
+// selbst gebaut: 600 min, 12,80 V, Starter 12,60 V, -3,2 A, 18 Ah, 82 %
+const pack = (amps, soc) => { const d = new DataView(new ArrayBuffer(16)); d.setUint16(0, 600, true); d.setInt16(2, 1280, true); d.setInt16(6, 1260, true); const c = (amps * 1000 & 0x3fffff) << 2; d.setUint8(8, c & 255); d.setUint8(9, c >> 8 & 255); d.setUint8(10, c >> 16 & 255); d.setUint32(11, (180 | soc << 20) >>> 0, true); return new Uint8Array(d.buffer); };
+assert.deepStrictEqual(L.shuntValues(pack(-3.2, 820)), { mins: 600, volt: 12.8, alarm: 0, starter: 12.6, amps: -3.2, used: 18, soc: 82 });
+assert.strictEqual(L.shuntValues(pack(25, 1023)).soc, null); assert.strictEqual(L.shuntValues(pack(25, 1023)).amps, 25);
+assert.strictEqual(L.shuntValues(pack(1, 1010)), null);
+assert.deepStrictEqual([45, 600, 14400].map(L.duration), ['45 min', '10 h', '10 Tage']);
+(async () => {
+  const subtle = require('crypto').webcrypto.subtle, adv = '100289a302b040af925d09a4d89aa0128bdef48c6298a9';
+  assert.deepStrictEqual(await L.parseShunt(adv, 'aff4d0995b7d1e176c0c33ecb9e70dcd', subtle), full);
+  assert.strictEqual(await L.parseShunt(adv, 'ff'.repeat(16), subtle), null);
+  assert.strictEqual(await L.parseShunt('1002', 'ff'.repeat(16), subtle), null);
+  console.log('OK');
+})().catch(e => { console.error(e); process.exit(1); });

@@ -16,11 +16,12 @@ function spark(hist) {
   return `<svg viewBox="0 0 300 60" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#f2a93b" stroke-width="2"/></svg>
     <div class="sub">48 h: ${num(min, 1)} bis ${num(Math.max(...v), 1)} °C</div>`;
 }
+const tagName = mac => { const i = Object.keys(tags).sort().indexOf(mac); return state.names[mac] || (i === 0 ? 'Innen' : i === 1 ? 'Kühlschrank' : 'Sensor ' + (i + 1)); };
 function drawTags() {
   if (document.activeElement && document.activeElement.dataset.mac) return;   // Name wird getippt
   const list = Object.keys(tags).sort();
-  $('tags').innerHTML = list.map((mac, i) => {
-    const t = tags[mac], name = state.names[mac] || (i === 0 ? 'Innen' : i === 1 ? 'Kühlschrank' : 'Sensor ' + (i + 1));
+  $('tags').innerHTML = list.map(mac => {
+    const t = tags[mac], name = tagName(mac);
     const age = Math.round((Date.now() - t.seen) / 60000);
     return `<div class="card"><h2><input data-mac="${mac}" value="${esc(name)}"></h2>
       <div class="big">${num(t.temp, 1)} °C</div>
@@ -51,7 +52,8 @@ const app = {
     const d = parseRuuvi(hex);
     if (!d) return;
     const t = tags[mac] || (tags[mac] = { hist: [] }), now = Date.now();
-    Object.assign(t, d, { seen: now });
+    Object.assign(t, { temp: d.temp, hum: d.hum, volt: d.volt, seen: now });
+    if (d.acc) levelSample(mac, d.acc);
     if (!t.hist.length || now - t.hist[t.hist.length - 1][0] > 300000) {
       t.hist.push([now, d.temp]);
       t.hist = t.hist.filter(h => now - h[0] < 48 * 3600000);
@@ -177,6 +179,7 @@ function show(p) {
   if (picking) { picking = null; $('mapInfo').textContent = ''; }
   document.querySelectorAll('main').forEach(x => x.classList.toggle('on', x.id === p));
   if (p === 'mapp') initMap();
+  app.shown(p);
 }
 // Kacheln der Startseite fuehren in die Bereiche; Knoepfe und Felder darin behalten ihre eigene Funktion
 document.querySelectorAll('.tile').forEach(t => {

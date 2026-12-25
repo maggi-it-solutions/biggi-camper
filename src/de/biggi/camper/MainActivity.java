@@ -104,6 +104,9 @@ public class MainActivity extends Activity {
             ScanRecord rec = r.getScanRecord();
             if (rec == null) return;
             byte[] ruuvi = rec.getManufacturerSpecificData(0x0499);
+            byte[] victron = rec.getManufacturerSpecificData(0x02E1);
+            if (victron != null && victron.length > 7 && victron[0] == 0x10 && victron[4] == 2)   // nur Batteriemonitore
+                js("app.victron('" + r.getDevice().getAddress() + "','" + hex(victron) + "')");
             if (ruuvi != null) js("app.ruuvi('" + r.getDevice().getAddress() + "','" + hex(ruuvi) + "')");
         }
     };
