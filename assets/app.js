@@ -89,7 +89,8 @@ function initMap() {
   map.on('dragstart', () => { moved = true; });
   new ResizeObserver(() => map.invalidateSize({ pan: false })).observe($('map'));
   stopLayer = L.layerGroup().addTo(map);
-  marker = L.circleMarker([0, 0], { radius: 9, color: '#1661c9', fillOpacity: 1 });
+  marker = L.marker([0, 0], { icon: L.divIcon({ className: 'me', iconSize: [26, 26] }), zIndexOffset: 1000, interactive: false })
+    .bindTooltip('Du bist hier', { permanent: true, direction: 'bottom', offset: [0, 14], className: 'metip' });
   camps = L.layerGroup().addTo(map);
   map.on('click', e => {
     if (!picking) return;
@@ -116,6 +117,26 @@ async function overpass(query) {
   }
   throw new Error(reached ? 'Der Kartendienst ist gerade überlastet. Versuch es später oder nimm Google Maps.' : 'Keine Verbindung zum Kartendienst. Ist das Internet an?');
 }
+// Liste neben der Karte, nach Entfernung sortiert
+let places = [], placesAt = null;
+function drawPlaces() {
+  $('places').hidden = !places.length;
+  if (!places.length) return;
+  const me = here && { lat: here[0], lon: here[1] }, near = me && meters(me, placesAt) < 25000, from = near ? me : placesAt;
+  places.forEach(p => { p.dist = meters(from, p) / 1000; });
+  places.sort((a, b) => a.dist - b.dist);
+  $('places').innerHTML = `<div class="head"><div><b>${places.length} ${places.length === 1 ? 'Platz' : 'Plätze'}</b><div class="sub">Luftlinie ab ${near ? 'deinem Standort' : 'Kartenmitte'}</div></div><button data-close="1" aria-label="Liste schließen">✕</button></div>
+    <div class="list">${places.map((p, i) => `<button class="place" data-i="${i}"><i style="background:${p.color}"></i><span>${esc(p.name)}${p.name === p.kind ? '' : `<div class="sub">${p.kind}</div>`}</span><em>${num(p.dist, p.dist < 10 ? 1 : 0)} km</em></button>`).join('')}</div>`;
+}
+$('places').onclick = e => {
+  if (e.target.dataset.close) { $('places').hidden = true; return; }
+  const b = e.target.closest('.place'), p = b && places[Number(b.dataset.i)];
+  if (!p) return;
+  document.querySelectorAll('.place').forEach(x => x.classList.toggle('sel', x === b));
+  moved = true;
+  map.setView([p.lat, p.lon], Math.max(map.getZoom(), 13), { animate: false });
+  p.marker.openPopup();
+};
 const routeButton = p => `<br><button class="route" data-route="${p.lat},${p.lon}">Route in Google Maps</button>`;
 $('campBtn').onclick = async () => {
   const c = map.getCenter(), at = `(around:25000,${c.lat.toFixed(4)},${c.lng.toFixed(4)})`;
@@ -123,11 +144,14 @@ $('campBtn').onclick = async () => {
   try {
     const list = await overpass(`[out:json][timeout:25];(nwr[tourism=camp_site]${at};nwr[tourism=caravan_site]${at};);out center 200;`);
     camps.clearLayers();
-    for (const e of list) {
-      const p = e.center || e, t = e.tags || {};
-      L.circleMarker([p.lat, p.lon], { radius: 8, color: t.tourism === 'camp_site' ? '#2a8a4a' : '#8a4ab0', fillOpacity: .9 })
-        .bindPopup(`<b>${esc(t.name || (t.tourism === 'camp_site' ? 'Campingplatz' : 'Stellplatz'))}</b>${t.phone ? '<br>' + esc(t.phone) : ''}${t.website ? '<br>' + esc(t.website) : ''}${routeButton(p)}`).addTo(camps);
-    }
+    placesAt = { lat: c.lat, lon: c.lng };
+    places = list.map(e => {
+      const p = e.center || e, t = e.tags || {}, camp = t.tourism === 'camp_site', kind = camp ? 'Campingplatz' : 'Stellplatz', color = camp ? '#2a8a4a' : '#8a4ab0', name = t.name || kind;
+      const m = L.circleMarker([p.lat, p.lon], { radius: 8, color, fillOpacity: .9 })
+        .bindPopup(`<b>${esc(name)}</b>${t.phone ? '<br>' + esc(t.phone) : ''}${t.website ? '<br>' + esc(t.website) : ''}${routeButton(p)}`).addTo(camps);
+      return { lat: p.lat, lon: p.lon, name, kind, color, marker: m };
+    });
+    drawPlaces();
     if (list.length && map.getZoom() < 10) map.setView(c, 10);
     $('mapInfo').textContent = list.length ? list.length + ' Plätze um die Kartenmitte' : 'Keine Plätze im Umkreis der Kartenmitte';
   } catch (e) { $('mapInfo').textContent = e.message; }
@@ -145,7 +169,7 @@ let moved = false;
 function locateMap(auto) {                              // auto: nicht verschieben, wenn die Karte inzwischen bewegt wurde
   moved = false;
   $('mapInfo').textContent = 'Suche Standort…';
-  locate((p, acc) => { here = [p.lat, p.lon]; $('mapInfo').textContent = acc > 100 ? 'Nur auf ca. ' + num(acc) + ' m genau' : ''; drawMap(); if (!auto || !moved) map.setView(here, auto ? 11 : 13); },
+  locate((p, acc) => { here = [p.lat, p.lon]; $('mapInfo').textContent = acc > 100 ? 'Nur auf ca. ' + num(acc) + ' m genau' : ''; drawMap(); if (!$('places').hidden) drawPlaces(); if (!auto || !moved) map.setView(here, auto ? 11 : 13); },
     why => { $('mapInfo').textContent = why; });
 }
 $('hereBtn').onclick = () => locateMap(false);

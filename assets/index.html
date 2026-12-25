@@ -26,14 +26,23 @@ h2{font-size:15px;font-weight:600;color:#93a4b0;margin-bottom:6px}
 nav{flex-wrap:wrap}#logo{cursor:pointer;padding:10px 24px 10px 0;margin-top:-10px;margin-bottom:-10px}#logo:active{opacity:.6}.stack{display:flex;flex-direction:column;gap:10px;min-width:0}.stack .card{flex:1}
 .tile{cursor:pointer}.tile:active{background:#26303a}.tile h2::after{content:"›";float:right;font-size:26px;line-height:.7;color:#f2a93b}
 @media(max-height:590px){nav{padding:6px 10px}nav button{padding:9px 14px}#home .card{padding:8px 12px}#home .card svg{height:32px;margin-top:4px}#home .sub{font-size:15px}.hint{padding:5px 10px;margin-top:5px}.wx{gap:2px 14px}.wx .days{gap:12px;font-size:14px}#home .wx .sub{font-size:14px}}
+[hidden]{display:none!important}
+#places{width:clamp(230px,30%,340px);display:flex;flex-direction:column;background:#1a2127;border-radius:14px;overflow:hidden}
+#places .head{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid #2a343c}#places .head>div{margin-right:auto}#places .sub{font-size:14px}
+#places .list{overflow:auto;flex:1}.place{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:none;border-radius:0;border-bottom:1px solid #2a343c;padding:12px;font-size:16px}
+.place.sel{background:#2a343c}.place i{flex:none;width:14px;height:14px;border-radius:50%}.place span{flex:1;min-width:0;overflow-wrap:anywhere}.place em{font-style:normal;white-space:nowrap;color:#f2a93b}
+.me::before,.me::after{content:"";position:absolute;border-radius:50%}
+.me::before{inset:-14px;background:#1e88ff;opacity:.35;animation:me 2s ease-out infinite}.me::after{inset:0;background:#1e88ff;border:4px solid #fff;box-shadow:0 0 6px #000}
+@keyframes me{from{transform:scale(.4);opacity:.6}to{transform:scale(1.2);opacity:0}}
+.leaflet-tooltip.metip{background:#1e88ff;border-color:#1e88ff;color:#fff;font-weight:700;font-size:14px}.leaflet-tooltip-bottom.metip::before{border-bottom-color:#1e88ff}
 #today{margin-left:8px;white-space:nowrap}#battery{white-space:nowrap;margin-left:12px;color:#93a4b0}#battery.low{color:#ff7b6b;font-weight:700}
 .card svg{width:100%;height:60px;margin-top:8px}
 input{background:#101418;color:inherit;border:1px solid #3a4650;border-radius:8px;padding:10px;font:inherit;max-width:100%}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
 .bar{display:flex;gap:10px;align-items:center;margin:4px 0}
 .bar span:first-child{width:80px}.bar i{height:14px;background:#f2a93b;border-radius:4px}
-#mapp.on{display:flex;flex-direction:column}#map{flex:1;min-height:0;border-radius:14px}
-.leaflet-popup-content{color:#101418;font-size:16px}.route{margin-top:8px;padding:10px 14px;color:#eef2f4}button:disabled{opacity:.5}
+#mapp.on{display:flex;flex-direction:column}.maprow{flex:1;min-height:0;display:flex;gap:10px}#map{flex:1;min-width:0;border-radius:14px}
+.leaflet-popup-content{color:#101418;overflow-wrap:anywhere;font-size:16px}.route{margin-top:8px;padding:10px 14px;color:#eef2f4}button:disabled{opacity:.5}
 select,textarea{background:#101418;color:inherit;border:1px solid #3a4650;border-radius:8px;padding:10px;font:inherit}
 textarea{flex:1}
 .right{margin-left:auto}.lbl{width:80px;color:#93a4b0}.short{width:110px}
@@ -81,7 +90,7 @@ textarea{flex:1}
       <div class="row"><span class="lbl">Tacho</span><input id="setKm" type="number" inputmode="numeric" placeholder="Stand in km"><button id="setBtn">Eintragen</button></div></div>
   </div>
 </div></main>
-<main id="mapp"><div class="row" style="margin:0 0 8px"><button id="campBtn">Plätze in 25 km laden</button><button id="gmapsBtn">In Google Maps suchen</button><button id="hereBtn">Tablet-Standort</button><span class="sub" id="mapInfo"></span></div><div id="map"></div></main>
+<main id="mapp"><div class="row" style="margin:0 0 8px"><button id="campBtn">Plätze in 25 km laden</button><button id="gmapsBtn">In Google Maps suchen</button><button id="hereBtn">Tablet-Standort</button><span class="sub" id="mapInfo"></span></div><div class="maprow"><div id="map"></div><aside id="places" hidden></aside></div></main>
 <div id="toast"></div>
 <script src="leaflet.js"></script><script src="logic.js"></script><script src="app.js"></script><script src="diary.js"></script><script src="weather.js"></script>
 </body></html>
