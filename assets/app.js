@@ -116,9 +116,8 @@ $('campBtn').onclick = async () => {
 };
 $('hereBtn').onclick = () => {
   $('mapInfo').textContent = 'Suche Standort…';
-  navigator.geolocation.getCurrentPosition(
-    p => { here = [p.coords.latitude, p.coords.longitude]; $('mapInfo').textContent = ''; drawMap(); map.setView(here, 13); },
-    () => { $('mapInfo').textContent = 'Kein Standort'; }, { enableHighAccuracy: true, timeout: 60000 });
+  locate((p, acc) => { here = [p.lat, p.lon]; $('mapInfo').textContent = acc > 100 ? 'Nur auf ca. ' + num(acc) + ' m genau' : ''; drawMap(); map.setView(here, 13); },
+    why => { $('mapInfo').textContent = why; });
 };
 function show(p) {
   if (picking) { picking = null; $('mapInfo').textContent = ''; }

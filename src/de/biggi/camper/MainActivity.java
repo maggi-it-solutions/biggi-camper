@@ -6,6 +6,7 @@ import android.bluetooth.*;
 import android.bluetooth.le.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.location.Location;
 import android.net.Uri;
 import android.os.*;
 import android.view.*;
@@ -19,6 +20,7 @@ public class MainActivity extends Activity {
     WebView web;
     BluetoothAdapter bt;
     BluetoothLeScanner scanner;
+    Locator locator;
     final Handler handler = new Handler(Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle state) {
@@ -49,6 +51,10 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        locator = new Locator(this, new Locator.Result() {
+            @Override public void found(Location l) { js("app.located(" + l.getLatitude() + "," + l.getLongitude() + "," + Math.round(l.getAccuracy()) + ")"); }
+            @Override public void failed(String reason) { js("app.locateFailed('" + reason + "')"); }
+        });
         web.loadUrl(BASE + "index.html");
         bt = ((BluetoothManager) getSystemService(BLUETOOTH_SERVICE)).getAdapter();
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
@@ -63,6 +69,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume() { super.onResume(); startScan(); }
     @Override protected void onPause() { stopScan(); super.onPause(); }
+    @Override protected void onDestroy() { locator.stop(); super.onDestroy(); }
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { startScan(); }
 
     void js(final String call) {
@@ -121,6 +128,9 @@ public class MainActivity extends Activity {
             try (InputStream in = new FileInputStream(f)) { return Files.read(in); }
             catch (IOException e) { return ""; }
             finally { f.delete(); }
+        }
+        @JavascriptInterface public void locate() {
+            handler.post(new Runnable() { public void run() { locator.start(); } });
         }
         @JavascriptInterface public String battery() {
             Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));

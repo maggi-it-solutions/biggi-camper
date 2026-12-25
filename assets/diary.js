@@ -9,9 +9,14 @@ const tripName = t => t.name || 'Reise ab ' + fmtDate(t.stops[0].t);
 const legText = l => l ? (l.src === 'est' ? 'ca. ' : '') + num(l.km) + ' km' : 'Strecke unbekannt';
 let draft = load('draft', null), locating = 0;
 
-function locate(done, fail) {
-  navigator.geolocation.getCurrentPosition(p => done({ lat: p.coords.latitude, lon: p.coords.longitude }), fail, { enableHighAccuracy: true, timeout: 60000, maximumAge: 60000 });
+let waiting = [];
+function locate(done, fail) {                            // fail bekommt den Grund als Text
+  waiting.push({ done, fail });
+  if (bridge.locate) bridge.locate();
+  else navigator.geolocation.getCurrentPosition(p => located(p.coords.latitude, p.coords.longitude, Math.round(p.coords.accuracy)), () => locateFailed('Kein Standort gefunden.'), { timeout: 60000 });
 }
+function located(lat, lon, acc) { const w = waiting; waiting = []; w.forEach(x => x.done({ lat, lon }, acc)); }
+function locateFailed(reason) { const w = waiting; waiting = []; w.forEach(x => x.fail(reason)); }
 
 // --- Formular. Der Entwurf wird laufend gesichert, weil Android die App waehrend der Kamera beenden kann.
 const saveDraft = () => { try { draft ? localStorage.setItem('draft', JSON.stringify(draft)) : localStorage.removeItem('draft'); } catch (e) {} };
@@ -27,9 +32,9 @@ function editStop(trip, p) {
 }
 function locateDraft() {
   const run = ++locating;
-  drawPos('Suche Standort…');
-  locate(p => { if (draft && run === locating) { Object.assign(draft, p); saveDraft(); drawPos(); } },
-    () => { if (run === locating) drawPos('Kein Standort gefunden. Bitte auf der Karte wählen.'); });
+  drawPos('Suche Standort… Das kann bis zu 90 Sekunden dauern.');
+  locate((p, acc) => { if (draft && run === locating) { Object.assign(draft, p); saveDraft(); drawPos(acc > 100 ? 'Standort nur auf ca. ' + num(acc) + ' m genau. Bei Bedarf auf der Karte wählen.' : ''); } },
+    why => { if (run === locating) drawPos(why + ' Oder auf der Karte wählen.'); });
 }
 function drawPos(text) {
   if ($('fPos')) $('fPos').textContent = text || (draft.lat == null ? 'Noch kein Standort' : 'Standort gesetzt (' + num(draft.lat, 4) + ' / ' + num(draft.lon, 4) + ')');
@@ -159,7 +164,7 @@ function setHome(p) {
   for (const t of state.trips) if (!t.from || !t.done) { t.from = state.home; syncLegs(t); }   // abgeschlossene Reisen behalten ihr Zuhause
   show('diary'); changed();
 }
-$('homeHere').onclick = () => { $('homeInfo').textContent = 'Suche Standort…'; locate(p => { setHome(p); }, () => { $('homeInfo').textContent = 'Kein Standort gefunden. Bitte auf der Karte wählen.'; }); };
+$('homeHere').onclick = () => { $('homeInfo').textContent = 'Suche Standort…'; locate((p, acc) => { if (acc > 100) $('homeInfo').textContent = 'Standort zu ungenau (ca. ' + num(acc) + ' m). Bitte auf der Karte wählen.'; else setHome(p); }, why => { $('homeInfo').textContent = why + ' Oder auf der Karte wählen.'; }); };
 $('homeMap').onclick = () => pickOnMap('Karte antippen: Wo ist Zuhause?', state.home, setHome);
 
 // --- Strassenrouten nachrechnen (oeffentlicher OSRM-Dienst: hoechstens eine Anfrage pro Sekunde)
@@ -209,6 +214,6 @@ function restore(text) {
 function changed() { save(); redraw(); resolveRoutes(); }
 function redraw() { drawDiary(); drawKm(); drawMap(); }
 
-Object.assign(app, { pendingReady });
+Object.assign(app, { pendingReady, located, locateFailed });
 if (draft) { show('diary'); drawForm(); }
 redraw(); pendingReady(); resolveRoutes();
