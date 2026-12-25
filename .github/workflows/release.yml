@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+# Releases nacheinander, damit keine Versionsnummer doppelt vergeben wird
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # SHA-256 des Signaturzertifikats (oeffentlich, steckt in jeder APK)
+  CERT_SHA256: "6a56ee4083f7b3235d362ee535ca89e2355c6c1e90081cef0333d3c84534ef46"
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Logik testen
+        run: node test/test.js
+
+      - name: Werkzeuge installieren
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends aapt android-sdk-platform-23 apksigner zipalign dalvik-exchange
+
+      # Letztes Tag v1.N ergibt Version 1.(N+1) mit versionCode N+2.
+      # Version 1.0 (versionCode 1) ist der Stand vor dem ersten Release.
+      - name: Naechste Version bestimmen
+        run: |
+          tags=$(git ls-remote --tags --refs origin 'v1.*')
+          last=$(printf '%s\n' "$tags" | sed -nE 's#.*refs/tags/v1\.([0-9]+)$#\1#p' | sort -n | tail -1)
+          n=$(( ${last:-0} + 1 ))
+          echo "VERSION_NAME=1.$n" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$(( n + 1 ))" >> "$GITHUB_ENV"
+
+      - name: APK bauen und signieren
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > biggi.keystore
+          sh build.sh
+
+      - name: Signatur und Version pruefen
+        run: |
+          apksigner verify --print-certs build/biggi.apk | tee build/certs.txt
+          grep -q "certificate SHA-256 digest: $CERT_SHA256" build/certs.txt
+          aapt dump badging build/biggi.apk > build/badging.txt
+          head -1 build/badging.txt
+          grep -q "versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" build/badging.txt
+
+      - name: Release veroeffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION_NAME" build/biggi.apk \
+            --target "$GITHUB_SHA" --title "BIGGI $VERSION_NAME" --generate-notes

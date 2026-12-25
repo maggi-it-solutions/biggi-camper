@@ -1,0 +1,11 @@
+# Signaturschlüssel und Passwörter: niemals ins Repo
+*.keystore
+*.jks
+*.p12
+.env*
+
+# Build-Ausgabe
+build/
+*.apk
+
+.DS_Store

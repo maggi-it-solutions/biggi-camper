@@ -1,0 +1,21 @@
+# BIGGI Camper
+
+Android-App für das Camper-Tablet: RuuviTag-Temperaturen, Kilometer aus dem BIGGI-GPS-Logger (Bluetooth), Reifensätze und Karte mit Campingplätzen.
+
+## Updates
+
+Jeder Push auf `main` startet die GitHub Action [release.yml](.github/workflows/release.yml). Sie testet, baut, signiert und veröffentlicht `biggi.apk` als Release. Die Version zählt automatisch hoch (1.1, 1.2, …), der `versionCode` ebenso. Grundlage ist das letzte Tag `v1.N`. Release-Tags deshalb nicht löschen.
+
+## Lokal bauen (Ubuntu 24.04)
+
+`biggi.keystore` in diesen Ordner legen, dann:
+
+    KEYSTORE_PASSWORD=... ./build.sh
+
+Ergebnis: `build/biggi.apk`. Tests: `node test/test.js`
+
+## Signatur
+
+Keystore und Passwort liegen nur in den GitHub-Secrets `KEYSTORE_BASE64` und `KEYSTORE_PASSWORD`. GitHub gibt Secrets nicht wieder heraus: Beides zusätzlich sicher aufbewahren, sonst sind keine Updates ohne Neuinstallation mehr möglich.
+
+Karte: [Leaflet](assets/leaflet-LICENSE.txt), Kartendaten © OpenStreetMap-Mitwirkende.

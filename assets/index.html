@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BIGGI</title><link rel="stylesheet" href="leaflet.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#101418;color:#eef2f4;font:18px/1.35 sans-serif}
+body{display:flex;flex-direction:column}
+nav{display:flex;gap:8px;padding:10px;align-items:center}
+nav b{margin-right:auto;font-size:22px;letter-spacing:2px;color:#f2a93b}
+button{background:#222b33;color:inherit;border:0;border-radius:10px;padding:12px 18px;font:inherit}
+button.on{background:#f2a93b;color:#101418}
+main{flex:1;min-height:0;overflow:auto;padding:0 10px 10px;display:none}
+main.on{display:block}
+.grid{display:grid;gap:10px;grid-template-columns:1fr 1fr}
+.card{background:#1a2127;border-radius:14px;padding:16px}
+h2{font-size:15px;font-weight:600;color:#93a4b0;margin-bottom:6px}
+.big{font-size:56px;font-weight:700;line-height:1.1}
+.sub{color:#93a4b0}
+svg{width:100%;height:60px;margin-top:8px}
+input{background:#101418;color:inherit;border:1px solid #3a4650;border-radius:8px;padding:10px;font:inherit;max-width:100%}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.bar{display:flex;gap:10px;align-items:center;margin:4px 0}
+.bar span:first-child{width:80px}.bar i{height:14px;background:#f2a93b;border-radius:4px}
+#map{height:calc(100% - 60px);border-radius:14px}
+.leaflet-popup-content{color:#101418}
+</style></head><body>
+<nav><b>BIGGI</b><button data-p="home" class="on">Übersicht</button><button data-p="km">Kilometer</button><button data-p="mapp">Karte</button></nav>
+<main id="home" class="on">
+  <div class="grid" id="tags"></div>
+  <div class="grid" style="margin-top:10px">
+    <div class="card"><h2>Kilometer <span id="monthName"></span></h2><div class="big" id="kmMonth"></div><div class="sub" id="kmYear"></div></div>
+    <div class="card"><h2>GPS-Logger</h2><div id="status">Suche…</div><div class="sub" id="lastSync"></div>
+      <div class="row"><button id="syncBtn">Jetzt abrufen</button><button id="keep">Display anlassen</button></div></div>
+  </div>
+</main>
+<main id="km"><div class="grid">
+  <div class="card"><h2>Monate</h2><div id="months"></div></div>
+  <div>
+    <div class="card"><h2>Tachostand</h2><div class="big" id="odo">–</div>
+      <div class="row"><input id="odoIn" type="number" inputmode="numeric" placeholder="aktueller Stand in km"><button id="odoBtn">Übernehmen</button></div></div>
+    <div class="card" style="margin-top:10px"><h2>Reifensätze</h2><div id="sets"></div>
+      <div class="row"><input id="setIn" placeholder="z. B. Allwetterreifen"><button id="setBtn">Hinzufügen</button></div></div>
+  </div>
+</div></main>
+<main id="mapp"><div class="row" style="margin:0 0 8px"><button id="campBtn">Campingplätze in 25 km laden</button><button id="hereBtn">Tablet-Standort</button><span class="sub" id="mapInfo"></span></div><div id="map"></div></main>
+<script src="leaflet.js"></script><script src="logic.js"></script><script src="app.js"></script>
+</body></html>
