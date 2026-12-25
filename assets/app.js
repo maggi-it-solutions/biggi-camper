@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const bridge = window.Android || { takePhoto() {}, takePending() { return ''; }, deletePhoto() {}, exportBackup() {}, importBackup() {}, keepOn() {}, battery() { return ''; } };
+const bridge = window.Android || { takePhoto() {}, takePending() { return ''; }, deletePhoto() {}, exportBackup() {}, importBackup() {}, keepOn() {}, battery() { return ''; }, openMaps(app, web) { window.open(web); } };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
 const save = () => { try { localStorage.setItem('state', JSON.stringify(state)); localStorage.setItem('tags', JSON.stringify(tags)); } catch (e) { app.message('Speichern fehlgeschlagen. Bitte Sicherung erstellen.'); } };
 const state = migrate(load('state', {}));
@@ -72,7 +72,7 @@ function drawMap() {
       const r = rating(p);
       L.circleMarker(at(p), { radius: 9, color: '#e0672f', fillOpacity: .9 }).addTo(stopLayer)
         .bindTooltip(r ? '★ ' + num(r, 1) : esc(p.place || 'Stopp'), { permanent: true, direction: 'top', offset: [0, -8] })
-        .bindPopup(`<b>${esc(p.place || 'Stopp')}</b><br>${new Date(p.t).toLocaleDateString('de-DE')}${p.price == null ? '' : '<br>' + num(p.price, 2) + ' € pro Nacht'}${p.notes ? '<br>' + esc(p.notes) : ''}`);
+        .bindPopup(`<b>${esc(p.place || 'Stopp')}</b><br>${new Date(p.t).toLocaleDateString('de-DE')}${p.price == null ? '' : '<br>' + num(p.price, 2) + ' € pro Nacht'}${p.notes ? '<br>' + esc(p.notes) : ''}${routeButton(p)}`);
     }
   }
   if (here) marker.setLatLng(here).addTo(map);
@@ -86,6 +86,8 @@ function initMap() {
   const last = [].concat(...state.trips.map(t => t.stops)).filter(p => p.lat != null).sort((a, b) => b.t - a.t)[0] || state.home;
   map = L.map('map').setView(last ? [last.lat, last.lon] : [50.1, 8.3], last ? 10 : 6);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap-Mitwirkende' }).addTo(map);
+  map.on('dragstart', () => { moved = true; });
+  new ResizeObserver(() => map.invalidateSize({ pan: false })).observe($('map'));
   stopLayer = L.layerGroup().addTo(map);
   marker = L.circleMarker([0, 0], { radius: 9, color: '#1661c9', fillOpacity: 1 });
   camps = L.layerGroup().addTo(map);
@@ -97,34 +99,72 @@ function initMap() {
   });
   drawMap();
 }
+// Overpass-Server sind oft kurz ueberlastet: der Reihe nach versuchen, den Hauptserver zweimal
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass-api.de/api/interpreter'];
+async function overpass(query) {
+  let reached = false;
+  for (const [i, url] of OVERPASS.entries()) {
+    if (i) { $('mapInfo').textContent = 'Server antwortet nicht, neuer Versuch…'; await new Promise(ok => setTimeout(ok, 1500)); }
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 20000);
+    try {
+      const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), signal: stop.signal });
+      reached = true;
+      const j = r.ok ? await r.json() : null;
+      if (j && (j.elements.length || !j.remark)) return j.elements;       // remark ohne Treffer = abgebrochen
+    } catch (e) { if (e.name === 'AbortError') reached = true; }
+    finally { clearTimeout(timer); }
+  }
+  throw new Error(reached ? 'Der Kartendienst ist gerade überlastet. Versuch es später oder nimm Google Maps.' : 'Keine Verbindung zum Kartendienst. Ist das Internet an?');
+}
+const routeButton = p => `<br><button class="route" data-route="${p.lat},${p.lon}">Route in Google Maps</button>`;
 $('campBtn').onclick = async () => {
   const c = map.getCenter(), at = `(around:25000,${c.lat.toFixed(4)},${c.lng.toFixed(4)})`;
-  $('mapInfo').textContent = 'Lade…';
+  $('mapInfo').textContent = 'Lade…'; $('campBtn').disabled = true;
   try {
-    const q = `[out:json][timeout:25];(nwr[tourism=camp_site]${at};nwr[tourism=caravan_site]${at};);out center 200;`;
-    const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) });
-    if (!r.ok) throw new Error(r.status);
-    const list = (await r.json()).elements;
+    const list = await overpass(`[out:json][timeout:25];(nwr[tourism=camp_site]${at};nwr[tourism=caravan_site]${at};);out center 200;`);
     camps.clearLayers();
     for (const e of list) {
       const p = e.center || e, t = e.tags || {};
       L.circleMarker([p.lat, p.lon], { radius: 8, color: t.tourism === 'camp_site' ? '#2a8a4a' : '#8a4ab0', fillOpacity: .9 })
-        .bindPopup(`<b>${esc(t.name || (t.tourism === 'camp_site' ? 'Campingplatz' : 'Stellplatz'))}</b>${t.phone ? '<br>' + esc(t.phone) : ''}${t.website ? '<br>' + esc(t.website) : ''}`).addTo(camps);
+        .bindPopup(`<b>${esc(t.name || (t.tourism === 'camp_site' ? 'Campingplatz' : 'Stellplatz'))}</b>${t.phone ? '<br>' + esc(t.phone) : ''}${t.website ? '<br>' + esc(t.website) : ''}${routeButton(p)}`).addTo(camps);
     }
-    $('mapInfo').textContent = list.length + ' Plätze um die Kartenmitte';
-  } catch (e) { $('mapInfo').textContent = 'Laden fehlgeschlagen (Internet?)'; }
+    if (list.length && map.getZoom() < 10) map.setView(c, 10);
+    $('mapInfo').textContent = list.length ? list.length + ' Plätze um die Kartenmitte' : 'Keine Plätze im Umkreis der Kartenmitte';
+  } catch (e) { $('mapInfo').textContent = e.message; }
+  $('campBtn').disabled = false;
 };
-$('hereBtn').onclick = () => {
+$('gmapsBtn').onclick = () => {
+  const c = map.getCenter(), at = c.lat.toFixed(5) + ',' + c.lng.toFixed(5);
+  bridge.openMaps('geo:' + at + '?z=11&q=Campingplatz', 'https://www.google.com/maps/search/Campingplatz/@' + at + ',11z');
+};
+$('map').addEventListener('click', e => {
+  const to = e.target.dataset && e.target.dataset.route, url = 'https://www.google.com/maps/dir/?api=1&destination=' + to;
+  if (to) bridge.openMaps(url, url);
+});
+let moved = false;
+function locateMap(auto) {                              // auto: nicht verschieben, wenn die Karte inzwischen bewegt wurde
+  moved = false;
   $('mapInfo').textContent = 'Suche Standort…';
-  locate((p, acc) => { here = [p.lat, p.lon]; $('mapInfo').textContent = acc > 100 ? 'Nur auf ca. ' + num(acc) + ' m genau' : ''; drawMap(); map.setView(here, 13); },
+  locate((p, acc) => { here = [p.lat, p.lon]; $('mapInfo').textContent = acc > 100 ? 'Nur auf ca. ' + num(acc) + ' m genau' : ''; drawMap(); if (!auto || !moved) map.setView(here, auto ? 11 : 13); },
     why => { $('mapInfo').textContent = why; });
-};
+}
+$('hereBtn').onclick = () => locateMap(false);
 function show(p) {
   if (picking) { picking = null; $('mapInfo').textContent = ''; }
-  document.querySelectorAll('nav button, main').forEach(x => x.classList.toggle('on', x.dataset.p === p || x.id === p));
+  document.querySelectorAll('main').forEach(x => x.classList.toggle('on', x.id === p));
+  $('back').hidden = p === 'home';
   if (p === 'mapp') initMap();
 }
-document.querySelector('nav').onclick = e => { if (e.target.dataset.p) show(e.target.dataset.p); };
+// Kacheln der Startseite fuehren in die Bereiche; Knoepfe und Felder darin behalten ihre eigene Funktion
+document.querySelectorAll('.tile').forEach(t => {
+  t.onclick = e => { if (!e.target.closest('button, input')) { show(t.dataset.go); if (t.dataset.go === 'mapp') locateMap(true); } };
+});
+app.back = () => {                                      // true = erledigt, false = App verlassen
+  if ($('home').classList.contains('on')) return false;
+  show(picking ? 'diary' : 'home');
+  return true;
+};
+$('back').onclick = app.back;
 $('keep').onclick = () => { state.keep = !state.keep; save(); applyKeep(); };
 const applyKeep = () => { $('keep').classList.toggle('on', !!state.keep); bridge.keepOn(!!state.keep); };
 $('tags').onchange = e => { state.names[e.target.dataset.mac] = e.target.value.trim(); save(); e.target.blur(); drawTags(); };

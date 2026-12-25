@@ -61,6 +61,13 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 1);
     }
 
+    /** Zurueck fuehrt erst zur Startseite, von dort aus der App. */
+    @Override public void onBackPressed() {
+        web.evaluateJavascript("app.back()", new ValueCallback<String>() {
+            @Override public void onReceiveValue(String handled) { if (!"true".equals(handled)) finish(); }
+        });
+    }
+
     /** Vollbild ohne Android-Leisten; nach Tastatur, Dialog oder Kamera erneut setzen. */
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
@@ -131,6 +138,15 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void locate() {
             handler.post(new Runnable() { public void run() { locator.start(); } });
+        }
+        /** Oeffnet Google Maps, ohne die App ersatzweise den Browser. */
+        @JavascriptInterface public void openMaps(String app, String url) {
+            if (!url.startsWith("https://www.google.com/maps/") || !(app.startsWith("geo:") || app.equals(url))) return;
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(app)).setPackage("com.google.android.apps.maps")); }
+            catch (ActivityNotFoundException e) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
+                catch (ActivityNotFoundException e2) { message("Google Maps ist nicht installiert"); }
+            }
         }
         @JavascriptInterface public String battery() {
             Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
