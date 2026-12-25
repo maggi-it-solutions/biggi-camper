@@ -16,7 +16,16 @@ main.on{display:block}
 h2{font-size:15px;font-weight:600;color:#93a4b0;margin-bottom:6px}
 .big{font-size:56px;font-weight:700;line-height:1.1}
 .sub{color:#93a4b0}
-#today{margin-left:8px}#battery{margin:0 auto 0 12px;color:#93a4b0}#battery.low{color:#ff7b6b;font-weight:700}
+/* Startseite: alles ohne Scrollen auf einen Blick */
+#home .grid{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-top:10px}#tags{display:contents}
+#home .card{padding:12px 14px;min-width:0}#home .big{font-size:clamp(34px,4.4vw,56px);white-space:nowrap}
+#home .card input{width:100%;padding:6px 8px}#home .card h2{margin-bottom:4px}
+.wxhead{display:flex;gap:12px;align-items:center}.wxhead h2{margin-right:auto}.wxhead button{padding:7px 14px}.wxhead .sub{font-size:14px}
+.wx{display:flex;gap:10px 20px;align-items:center;flex-wrap:wrap}.wx .days{display:flex;gap:16px;margin-left:auto;text-align:center;font-size:15px}
+.hints{display:flex;gap:10px;flex-wrap:wrap}.hint{flex:1;background:#f2a93b;color:#101418;border-radius:10px;padding:8px 12px;margin-top:8px;font-weight:700;font-size:16px}
+nav{flex-wrap:wrap}
+@media(max-height:590px){nav{padding:6px 10px}nav button{padding:9px 14px}#home .card{padding:8px 12px}#home .card svg{height:32px;margin-top:4px}#home .sub{font-size:15px}.hint{padding:5px 10px;margin-top:5px}.wx{gap:2px 14px}.wx .days{gap:12px;font-size:14px}#home .wx .sub{font-size:14px}}
+#today{margin-left:8px;white-space:nowrap}#battery{white-space:nowrap;margin:0 auto 0 12px;color:#93a4b0}#battery.low{color:#ff7b6b;font-weight:700}
 .card svg{width:100%;height:60px;margin-top:8px}
 input{background:#101418;color:inherit;border:1px solid #3a4650;border-radius:8px;padding:10px;font:inherit;max-width:100%}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
@@ -36,11 +45,12 @@ textarea{flex:1}
 .grade{color:#f2a93b;margin-left:10px}.notes{white-space:pre-wrap}
 .ret{border-top:1px solid #2a343c;padding-top:12px}.ret input{width:24px;height:24px}
 #toast{display:none;position:fixed;left:50%;bottom:30px;transform:translateX(-50%);z-index:2000;background:#f2a93b;color:#101418;border-radius:10px;padding:14px 20px}
+@media(max-width:940px){nav{gap:6px}nav button{padding:9px 12px;font-size:16px}#today{margin-left:4px;font-size:15px}#battery{margin-left:6px;font-size:15px}}
 </style></head><body>
 <nav><b>BIGGI</b><span id="today"></span><span id="battery"></span><button data-p="home" class="on">Übersicht</button><button data-p="diary">Tagebuch</button><button data-p="km">Kilometer</button><button data-p="mapp">Karte</button></nav>
 <main id="home" class="on">
-  <div class="grid" id="tags"></div>
-  <div class="grid" style="margin-top:10px">
+  <div class="card" id="weather"></div>
+  <div class="grid"><div id="tags"></div>
     <div class="card"><h2>Kilometer <span id="monthName"></span></h2><div class="big" id="kmMonth"></div><div class="sub" id="kmYear"></div></div>
     <div class="card"><h2>Tagebuch</h2><div id="lastStop"></div><div class="sub" id="status"></div>
       <div class="row"><button id="newBtn">+ Neuer Stopp</button><button id="keep">Display anlassen</button></div></div>
@@ -71,5 +81,5 @@ textarea{flex:1}
 </div></main>
 <main id="mapp"><div class="row" style="margin:0 0 8px"><button id="campBtn">Campingplätze in 25 km laden</button><button id="hereBtn">Tablet-Standort</button><span class="sub" id="mapInfo"></span></div><div id="map"></div></main>
 <div id="toast"></div>
-<script src="leaflet.js"></script><script src="logic.js"></script><script src="app.js"></script><script src="diary.js"></script>
+<script src="leaflet.js"></script><script src="logic.js"></script><script src="app.js"></script><script src="diary.js"></script><script src="weather.js"></script>
 </body></html>

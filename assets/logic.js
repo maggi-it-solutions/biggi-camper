@@ -77,4 +77,18 @@ function rating(p) {                                    // Durchschnitt der verg
   const v = Object.values(p.stars || {}).filter(Boolean);
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
 }
-if (typeof module !== 'undefined') module.exports = { parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating };
+
+// --- Wetter (Open-Meteo, Wettercodes nach WMO)
+const weatherText = c => { const m = [[0, 'klar'], [1, 'überwiegend klar'], [2, 'leicht bewölkt'], [3, 'bedeckt'], [48, 'Nebel'], [57, 'Nieselregen'], [65, 'Regen'], [67, 'gefrierender Regen'], [77, 'Schnee'], [82, 'Regenschauer'], [86, 'Schneeschauer'], [99, 'Gewitter']].find(x => c <= x[0]); return m ? m[1] : ''; };
+function weatherHints(w, now) {                         // now in Sekunden; nur Markise und Fenster
+  const next = w.hourly.filter(h => h.t + 3600 > now && h.t < now + 12 * 3600);
+  const when = h => h.t <= now ? 'jetzt' : 'ab ' + new Date((h.t + w.offset) * 1000).getUTCHours() + ' Uhr';
+  const storm = next.find(h => h.code >= 95), wind = next.find(h => h.gust >= 50), rain = next.find(h => h.prob >= 50 && h.rain >= 0.2);
+  const out = [];
+  if (storm && !(wind && wind.t < storm.t)) out.push('Markise einholen: Gewitter ' + when(storm));
+  else if (wind) out.push('Markise einholen: Böen bis ' + Math.round(Math.max(...next.map(h => h.gust))) + ' km/h ' + when(wind));
+  if (storm && !(rain && rain.t < storm.t)) out.push('Fenster schließen: Gewitter ' + when(storm));
+  else if (rain) out.push('Fenster schließen: Regen ' + when(rain));
+  return out;
+}
+if (typeof module !== 'undefined') module.exports = { parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating, weatherText, weatherHints };

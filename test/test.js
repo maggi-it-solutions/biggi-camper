@@ -58,4 +58,15 @@ s.sets = s.sets.filter(x => x.id !== 2); near(L.setKm(s, 1), 500);              
 assert.deepStrictEqual(L.monthsOf(L.migrate({ days: { '2026-05-01': 1 }, trips: s.trips })), ['2026-06', '2026-05']);
 assert.strictEqual(L.rating({ stars: {} }), null);
 near(L.rating({ stars: { price: 4, sanitary: 4, location: 5 } }), 4.333); near(L.rating({ stars: { price: 3, location: 4 } }), 3.5);
+
+// Wetter: Hinweise nur fuer Markise und Fenster, nur fuer die naechsten 12 Stunden
+const H = 3600, now = 1798200000, hours = (gust, rain, prob, code) => ({ offset: H, hourly: Array.from({ length: 24 }, (_, i) => ({ t: now + i * H, gust: gust[i] || 10, rain: rain[i] || 0, prob: prob[i] || 0, code: code[i] || 1 })) });
+assert.deepStrictEqual(L.weatherHints(hours({}, {}, {}, {}), now), []);
+assert.deepStrictEqual(L.weatherHints(hours({ 3: 50 }, {}, {}, {}), now), ['Markise einholen: Böen bis 50 km/h ab 16 Uhr']);
+assert.deepStrictEqual(L.weatherHints(hours({ 3: 49 }, { 2: 5 }, { 2: 40 }, {}), now), []);       // zu schwach, zu unwahrscheinlich
+assert.deepStrictEqual(L.weatherHints(hours({}, { 0: 1 }, { 0: 80 }, {}), now + 600), ['Fenster schließen: Regen jetzt']);
+assert.deepStrictEqual(L.weatherHints(hours({}, {}, {}, { 5: 95 }), now), ['Markise einholen: Gewitter ab 18 Uhr', 'Fenster schließen: Gewitter ab 18 Uhr']);
+assert.deepStrictEqual(L.weatherHints(hours({ 14: 90 }, {}, {}, {}), now), []);                     // zu weit weg
+assert.deepStrictEqual(L.weatherHints(hours({ 1: 90 }, {}, {}, {}), now + 3 * H), []);              // schon vorbei
+assert.strictEqual(L.weatherText(0), 'klar'); assert.strictEqual(L.weatherText(63), 'Regen'); assert.strictEqual(L.weatherText(999), '');
 console.log('OK');
