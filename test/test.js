@@ -104,6 +104,31 @@ assert.deepStrictEqual(L.timeTicks(T('2026-06-01T10:20'), T('2026-06-08T10:20'),
 assert.deepStrictEqual(L.timeTicks(T('2025-06-10T10:20'), T('2026-06-10T10:20'), 5).map(x => x.text), ['07/2025', '10/2025', '01/2026', '04/2026']);
 assert(L.timeTicks(T('2010-01-01T10:20'), T('2026-06-10T10:20'), 6).length > 10);
 
+// Termine
+assert.strictEqual(L.addMonths('2026-01-31', 1), '2026-02-28'); assert.strictEqual(L.addMonths('2026-12-26', 24), '2028-12-26'); assert.strictEqual(L.addMonths('2026-08-31', 6), '2027-02-28');
+const due = (t, odo = null) => { const x = L.taskState(Object.assign({ date: '', km: null }, t), '2026-12-26', odo); return x.text + '/' + x.level; };
+assert.deepStrictEqual([{ date: '2026-12-25' }, { date: '2026-12-26' }, { date: '2026-12-27' }, { date: '2027-01-25' }, { date: '2027-01-26' }, { date: '2027-06-01' }].map(t => due(t)),
+  ['seit 1 Tag fällig/bad', 'heute fällig/bad', 'in 1 Tag/warn', 'in 30 Tagen/warn', 'in 31 Tagen/ok', 'am 01.06.2027/ok']);
+assert.deepStrictEqual([148000, 149000, 150000, 150250, 120000].map(o => due({ km: 150000 }, o)), ['in 2.000 km/ok', 'in 1.000 km/warn', 'jetzt fällig/bad', 'seit 250 km fällig/bad', 'bei 150.000 km/ok']);
+assert.strictEqual(due({ km: 150000 }), 'bei 150.000 km (Tachostand fehlt)/ok');
+assert.strictEqual(due({ date: '2027-06-01', km: 150000 }, 149500), 'in 500 km/warn'); assert.strictEqual(due({ date: '2027-06-01', km: 150000 }, 120000), 'am 01.06.2027 oder bei 150.000 km/ok');
+const oil = { id: 1, name: 'Öl', date: '2026-12-01', km: 150000, months: 12, every: 15000 };
+assert.deepStrictEqual(L.taskNext(oil, '2026-12-26', 150100.4), Object.assign({}, oil, { date: '2027-12-26', km: 165100 })); assert.strictEqual(L.taskNext(oil, '2026-12-26', null).km, null);
+assert.strictEqual(L.taskNext({ date: 'x' }, '2026-12-26', 1), null); assert.strictEqual(L.taskNext({ km: 5, every: 10 }, '2026-12-26', null), false);
+assert.deepStrictEqual(L.migrate({}).tasks, []);
+
+// Orte
+assert.strictEqual(L.kindQuery('fuel', 53.86, 8.7), '[out:json][timeout:25];(nwr[amenity=fuel]["access"!~"^(private|no)$"](around:10000,53.8600,8.7000););out center 500;');
+const pl = (k, tags) => { const p = L.placeOf(k, { center: { lat: 1, lon: 2 }, tags }); return [p.name, p.kind, p.notes.join(', ')].join(' | '); };
+assert.strictEqual(pl('dump', { tourism: 'camp_site', name: 'See', sanitary_dump_station: 'customers', fee: 'yes' }), 'See | Entsorgung am Campingplatz | nur für Gäste');
+assert.strictEqual(pl('dump', { amenity: 'sanitary_dump_station', fee: 'yes' }), 'Entsorgungsstation | Entsorgungsstation | kostet Geld');
+assert.strictEqual(pl('water', { amenity: 'drinking_water' }), 'Trinkwasser | Trinkwasser | '); assert.strictEqual(pl('fuel', { brand: 'Aral', 'fuel:lpg': 'yes', opening_hours: '24/7' }), 'Aral | Tankstelle | mit Autogas, immer geöffnet');
+assert.strictEqual(pl('camp', { tourism: 'camp_site', name: 'See', access: 'customers' }), 'See | Campingplatz | ');
+assert.strictEqual(L.placeOf('camp', { lat: 1, lon: 2, tags: { tourism: 'caravan_site' } }).color, '#8a4ab0');
+
+assert.deepStrictEqual(['www.see.de', 'https://a.de/x?b=1&c=2', 'HTTP://A.de', 'https://a.de;https://b.de', '//a.de'].map(L.webUrl), ['https://www.see.de/', 'https://a.de/x?b=1&c=2', 'http://a.de/', 'https://a.de/', 'https://a.de/']);
+assert.deepStrictEqual(['', undefined, 'javascript:alert(1)', 'intent://x#Intent;end', 'file:///sdcard/a', 'keine', 'https://google.com@boese.de', 'tel:123'].map(L.webUrl), Array(8).fill(''));
+
 // Sensorstatus
 const M = 60000, all = { bt: true, perm: true, gps: true, loc: true }, st = (on, tg, sh, fx, bk) => L.sensorStatus(now, Object.assign({}, all, on), tg, sh, fx, bk).map(c => c.text + '/' + c.level);
 assert.deepStrictEqual(st({}, [], { key: '' }, null, {}), ['noch keiner/off', 'nicht eingerichtet/off', 'noch kein Standort/off', 'nicht eingerichtet/off']);

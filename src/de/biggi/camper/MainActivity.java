@@ -185,6 +185,13 @@ public class MainActivity extends Activity {
                 catch (ActivityNotFoundException e2) { message("Google Maps ist nicht installiert"); }
             }
         }
+        /** Oeffnet die Webseite eines Platzes im Browser, nur http und https. */
+        @JavascriptInterface public void openWeb(String url) {
+            Uri u = Uri.parse(url);
+            if (!("https".equals(u.getScheme()) || "http".equals(u.getScheme())) || u.getHost() == null) return;
+            try { startActivity(new Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE)); }
+            catch (ActivityNotFoundException e) { message("Kein Browser installiert"); }
+        }
         @JavascriptInterface public String battery() {
             Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             int scale = i == null ? 0 : i.getIntExtra(BatteryManager.EXTRA_SCALE, 0);

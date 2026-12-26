@@ -15,7 +15,7 @@ function meters(a, b) {
 }
 const day = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const dayStart = d => new Date(d + 'T00:00').getTime();
-const emptyState = () => ({ days: {}, names: {}, sets: [], mounts: [], readings: [], trips: [], home: null });
+const emptyState = () => ({ days: {}, names: {}, sets: [], mounts: [], readings: [], trips: [], tasks: [], home: null });
 
 function migrate(old) {                                 // Daten aus Version 1.x uebernehmen
   const s = Object.assign(emptyState(), old);
@@ -186,4 +186,54 @@ function sensorStatus(now, on, list, shunt, fix, backup) {
     : chip('Sicherung', since(now, backup.at), now - backup.at < 48 * 60 * MIN ? 'good' : 'warn');
   return [ruuvi, victron, gps, save];
 }
-if (typeof module !== 'undefined') module.exports = { niceScale, splitGaps, timeTicks, sensorStatus, levelSetup, levelZero, levelNow, levelText, parseShunt, shuntValues, duration, parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating, weatherText, weatherHints };
+
+// --- Termine. task = { name, date: 'JJJJ-MM-TT' | '', km, months, every } mit Wiederholung in Monaten und km
+function addMonths(d, n) {                              // 31.01. + 1 Monat = 28.02.
+  const [y, m, t] = d.split('-').map(Number), last = new Date(y, m + n, 0).getDate();
+  return day(new Date(y, m - 1 + n, Math.min(t, last)));
+}
+function taskState(t, today, odo) {                     // level: bad = faellig, warn = bald, ok
+  const parts = [], group = n => String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+$)/g, '.');
+  if (t.date) {
+    const n = Math.round((dayStart(t.date) - dayStart(today)) / 86400000);
+    parts.push({ rank: n / 30, text: n < 0 ? 'seit ' + -n + (n === -1 ? ' Tag' : ' Tagen') + ' fällig' : n === 0 ? 'heute fällig' : n <= 60 ? 'in ' + n + (n === 1 ? ' Tag' : ' Tagen') : 'am ' + t.date.split('-').reverse().join('.'), due: n <= 0 });
+  }
+  if (t.km != null) {
+    const n = odo == null ? null : t.km - odo;
+    parts.push(n == null ? { rank: 99, text: 'bei ' + group(t.km) + ' km (Tachostand fehlt)', due: false }
+      : { rank: n / 1000, text: n <= -1 ? 'seit ' + group(n) + ' km fällig' : n < 1 ? 'jetzt fällig' : n <= 3000 ? 'in ' + group(n) + ' km' : 'bei ' + group(t.km) + ' km', due: n < 1 });
+  }
+  parts.sort((a, b) => a.rank - b.rank);
+  const p = parts[0], level = p.due ? 'bad' : p.rank <= 1 ? 'warn' : 'ok';
+  return { level, rank: p.rank, text: level === 'ok' ? parts.map(x => x.text).join(' oder ') : p.text };
+}
+function taskNext(t, today, odo) {                      // naechster Termin; null ohne Wiederholung, false wenn der Tachostand fehlt
+  if (!t.months && !t.every) return null;
+  if (!t.months && odo == null) return false;
+  return Object.assign({}, t, { date: t.months ? addMonths(today, t.months) : '', km: t.every && odo != null ? Math.round(odo + t.every) : null });
+}
+
+// --- Orte aus OpenStreetMap: Abfrage, Umkreis in km, Suchwort fuer Google Maps
+const KINDS = {
+  camp: { label: 'Camping- und Stellplätze', many: 'Plätze', km: 25, google: 'Campingplatz', q: ['[tourism=camp_site]', '[tourism=caravan_site]'] },
+  dump: { label: 'Entsorgung', many: 'Entsorgungen', km: 25, google: 'Entsorgungsstation Wohnmobil', color: '#a0522d', q: ['[amenity=sanitary_dump_station]', '[sanitary_dump_station~"^(yes|public|customers)$"]'] },
+  water: { label: 'Trinkwasser', many: 'Wasserstellen', km: 25, google: 'Trinkwasser', color: '#0b8fa3', q: ['[amenity=drinking_water]', '[amenity=water_point]', '[man_made=water_tap][drinking_water=yes]'] },
+  fuel: { label: 'Tankstellen', many: 'Tankstellen', km: 10, google: 'Tankstelle', color: '#c0392b', q: ['[amenity=fuel]'] },
+  gas: { label: 'Gasflaschen', many: 'Gashändler', km: 25, google: 'Gasflaschen', color: '#b8860b', q: ['[shop=gas]', '["fuel:propane"~"."]'] },
+  shop: { label: 'Supermärkte', many: 'Supermärkte', km: 5, google: 'Supermarkt', color: '#34568b', q: ['[shop=supermarket]'] }
+};
+function webUrl(w) {                                    // Kartendaten kann jeder aendern: nur echte Webadressen, sonst ''
+  let s = String(w || '').split(/;\s*(?=https?:|www\.)/i)[0].trim();
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s.replace(/^\/+/, '');
+  try { const u = new URL(s); return /^https?:$/.test(u.protocol) && !u.username && /^[^.]+(\.[^.]+)+$/.test(u.hostname) ? u.href : ''; } catch (e) { return ''; }
+}
+const kindQuery = (k, lat, lon) => `[out:json][timeout:25];(${KINDS[k].q.map(f => `nwr${f}["access"!~"^(private|no)$"](around:${KINDS[k].km * 1000},${lat.toFixed(4)},${lon.toFixed(4)});`).join('')});out center 500;`;
+function placeOf(k, e) {                                // OSM-Objekt -> Ort; Eigenschaften nur, wenn eingetragen
+  const p = e.center || e, t = e.tags || {}, camp = t.tourism === 'camp_site', site = camp || t.tourism === 'caravan_site';
+  const kind = k === 'camp' ? (camp ? 'Campingplatz' : 'Stellplatz') : k === 'dump' ? (site ? 'Entsorgung am ' + (camp ? 'Campingplatz' : 'Stellplatz') : 'Entsorgungsstation')
+    : k === 'water' ? (t.amenity === 'water_point' ? 'Wasser zum Tanken' : 'Trinkwasser') : k === 'gas' ? 'Gasflaschen' : k === 'fuel' ? 'Tankstelle' : 'Supermarkt';
+  const notes = [k !== 'camp' && t.access === 'customers' || k === 'dump' && t.sanitary_dump_station === 'customers' ? 'nur für Gäste' : '', site ? '' : t.fee === 'yes' ? 'kostet Geld' : t.fee === 'no' ? 'kostenlos' : '',
+    k === 'fuel' && t['fuel:lpg'] === 'yes' ? 'mit Autogas' : '', t.opening_hours === '24/7' ? 'immer geöffnet' : t.opening_hours || ''].filter(Boolean);
+  return { lat: p.lat, lon: p.lon, kind, name: t.name || t.brand || t.operator || kind, notes, phone: t.phone || t['contact:phone'] || '', web: webUrl(t.website || t['contact:website'] || t.url), color: KINDS[k].color || (camp ? '#2a8a4a' : '#8a4ab0') };
+}
+if (typeof module !== 'undefined') module.exports = { addMonths, taskState, taskNext, KINDS, webUrl, kindQuery, placeOf, niceScale, splitGaps, timeTicks, sensorStatus, levelSetup, levelZero, levelNow, levelText, parseShunt, shuntValues, duration, parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating, weatherText, weatherHints };

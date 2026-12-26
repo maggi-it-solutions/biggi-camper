@@ -48,6 +48,8 @@ nav{flex-wrap:wrap}#logo{cursor:pointer;padding:10px 24px 10px 0;margin-top:-10p
 #chart text{fill:#93a4b0;font-size:13px}.gridline{stroke:#2a343c}.line{fill:none;stroke:#cf8a1c;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.band{fill:#cf8a1c;opacity:.18}.hair{stroke:#93a4b0}#cross circle{fill:#cf8a1c;stroke:#1a2127;stroke-width:2}
 #tip{position:absolute;top:4px;background:#26303a;border-radius:8px;padding:6px 10px;pointer-events:none;white-space:nowrap}#tip b{font-size:20px}#tip .sub{font-size:14px}
 summary{cursor:pointer}#tempTable{border-spacing:18px 6px;font-variant-numeric:tabular-nums}
+#due{order:0;min-width:0;max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:7px 14px;font-size:16px;font-weight:700;background:#f2a93b;color:#101418}#due.bad{background:#ff7b6b}
+.task>span{flex:1;min-width:150px}.task i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:#5fd08a}.task i.warn{background:#f2a93b}.task i.bad{background:#ff7b6b;border-radius:2px}.task span.warn{color:#f2a93b}.task span.bad{color:#ff9d90}.tiny{width:75px}
 #today{margin-left:8px;white-space:nowrap}#battery{white-space:nowrap;margin-left:12px;color:#93a4b0}#battery.low{color:#ff7b6b;font-weight:700}
 .card svg{width:100%;height:60px;margin-top:8px}
 input{background:#101418;color:inherit;border:1px solid #3a4650;border-radius:8px;padding:10px;font:inherit;max-width:100%}
@@ -55,7 +57,7 @@ input{background:#101418;color:inherit;border:1px solid #3a4650;border-radius:8p
 .bar{display:flex;gap:10px;align-items:center;margin:4px 0}
 .bar span:first-child{width:80px}.bar i{height:14px;background:#f2a93b;border-radius:4px}
 #mapp.on{display:flex;flex-direction:column}.maprow{flex:1;min-height:0;display:flex;gap:10px}#map{flex:1;min-width:0;border-radius:14px}
-.leaflet-popup-content{color:#101418;overflow-wrap:anywhere;font-size:16px}.route{margin-top:8px;padding:10px 14px;color:#eef2f4}button:disabled{opacity:.5}
+.leaflet-popup-content{color:#101418;overflow-wrap:anywhere;font-size:16px}.web{margin-top:8px;padding:10px 14px;background:#f2a93b;color:#101418;font-weight:700;max-width:100%;overflow-wrap:anywhere}.route{margin-top:8px;padding:10px 14px;color:#eef2f4}button:disabled{opacity:.5}
 select,textarea{background:#101418;color:inherit;border:1px solid #3a4650;border-radius:8px;padding:10px;font:inherit}
 textarea{flex:1}
 .right{margin-left:auto}.lbl{width:80px;color:#93a4b0}.short{width:110px}
@@ -70,12 +72,12 @@ textarea{flex:1}
 #toast{display:none;position:fixed;left:50%;bottom:30px;transform:translateX(-50%);z-index:2000;background:#f2a93b;color:#101418;border-radius:10px;padding:14px 20px}
 @media(max-width:940px){nav{gap:6px}nav button{padding:9px 12px;font-size:16px}#today{margin-left:4px;font-size:15px}#battery{margin-left:6px;font-size:15px}}
 </style></head><body>
-<nav><b id="logo" role="button" tabindex="0" aria-label="BIGGI, zum Hauptmenü">BIGGI</b><span id="today"></span><span id="battery"></span></nav>
+<nav><b id="logo" role="button" tabindex="0" aria-label="BIGGI, zum Hauptmenü">BIGGI</b><button id="due" hidden></button><span id="today"></span><span id="battery"></span></nav>
 <main id="home" class="on">
   <div class="card" id="weather"></div>
   <div class="grid"><div id="tags"></div>
-    <div class="stack"><div class="card tile" data-go="km" role="button" tabindex="0"><h2>Kilometer <span id="monthName"></span></h2><div class="big" id="kmMonth"></div><div class="sub" id="kmYear"></div></div>
-      <div class="card tile" data-go="mapp" role="button" tabindex="0"><h2>Karte &amp; Plätze</h2><div>Campingplätze, Stellplätze, Route</div></div></div>
+    <div class="stack"><div class="card tile" data-go="km" role="button" tabindex="0"><h2>Kilometer &amp; Termine</h2><div class="big" id="kmMonth"></div><div class="sub" id="kmYear"></div></div>
+      <div class="card tile" data-go="mapp" role="button" tabindex="0"><h2>Karte &amp; Plätze</h2><div>Campen, Wasser, Tanken, Einkaufen</div></div></div>
     <div class="stack"><div class="card tile" data-go="power" role="button" tabindex="0"><h2>Bordbatterie</h2><div id="shuntTile"></div><div class="sub" id="shuntSub"></div></div>
       <div class="card tile" data-go="level" role="button" tabindex="0"><h2>Wasserwaage</h2><div id="levelTile"></div></div></div>
   </div>
@@ -113,7 +115,16 @@ textarea{flex:1}
     <div class="sub" style="margin-top:8px"><span id="keyState"></span> Er bleibt auf dem Tablet und ist nicht in der Sicherung enthalten.</div></div>
 </div></main>
 <main id="km"><div class="grid">
-  <div class="card"><h2>Monate (laut Tagebuch)</h2><div id="months"></div></div>
+  <div>
+    <div class="card"><h2>Termine</h2><div id="taskList"></div>
+      <h2 style="margin-top:16px" id="tTitle"></h2><div class="row" id="tPick" style="margin-top:0"></div>
+      <div class="row"><span class="lbl">Was</span><input id="tName" placeholder="z. B. TÜV"></div>
+      <div class="row"><span class="lbl">Fällig am</span><input id="tDate" type="date"><span class="sub">oder bei</span><input id="tKm" class="short" type="number" inputmode="numeric" placeholder="Tacho"> km</div>
+      <div class="row"><span class="lbl">Danach alle</span><input id="tMonths" class="tiny" type="number" inputmode="numeric" placeholder="–"> Monate <span class="sub">oder</span><input id="tEvery" class="short" type="number" inputmode="numeric" placeholder="–"> km</div>
+      <div class="row"><button id="tSave">Speichern</button><button id="tCancel">Abbrechen</button><button id="tDel">Löschen</button></div>
+      <div class="sub" style="margin-top:8px">Die Abstände sind Vorschläge. Es gilt, was im Serviceheft und auf der Plakette steht.</div></div>
+    <div class="card" style="margin-top:10px"><h2>Monate (laut Tagebuch)</h2><div id="months"></div></div>
+  </div>
   <div>
     <div class="card"><h2>Tachostand</h2><div class="big" id="odo">–</div>
       <div class="row"><input id="odoIn" type="number" inputmode="numeric" placeholder="aktueller Stand in km"><button id="odoBtn">Übernehmen</button></div><div id="readings"></div></div>
@@ -124,7 +135,7 @@ textarea{flex:1}
       <div class="row"><span class="lbl">Tacho</span><input id="setKm" type="number" inputmode="numeric" placeholder="Stand in km"><button id="setBtn">Eintragen</button></div></div>
   </div>
 </div></main>
-<main id="mapp"><div class="row" style="margin:0 0 8px"><button id="campBtn">Plätze in 25 km laden</button><button id="gmapsBtn">In Google Maps suchen</button><button id="hereBtn">Tablet-Standort</button><span class="sub" id="mapInfo"></span></div><div class="maprow"><div id="map"></div><aside id="places" hidden></aside></div></main>
+<main id="mapp"><div class="row" style="margin:0 0 8px"><select id="kind" aria-label="Was suchst du?"></select><button id="campBtn">Hier suchen</button><button id="gmapsBtn">In Google Maps suchen</button><button id="hereBtn">Tablet-Standort</button><span class="sub" id="mapInfo"></span></div><div class="maprow"><div id="map"></div><aside id="places" hidden></aside></div></main>
 <div id="toast"></div>
-<script src="leaflet.js"></script><script src="logic.js"></script><script src="app.js"></script><script src="diary.js"></script><script src="tech.js"></script><script src="history.js"></script><script src="weather.js"></script>
+<script src="leaflet.js"></script><script src="logic.js"></script><script src="app.js"></script><script src="tasks.js"></script><script src="diary.js"></script><script src="tech.js"></script><script src="history.js"></script><script src="weather.js"></script>
 </body></html>

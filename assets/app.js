@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const bridge = window.Android || { series() { return '[]'; }, latest() { return ''; }, sensors() { return ''; }, backupInfo() { return ''; }, addReadings() {}, restoreReadings() {}, chooseFolder() {}, autoBackup() {}, takePhoto() {}, takePending() { return ''; }, deletePhoto() {}, exportBackup() {}, importBackup() {}, keepOn() {}, battery() { return ''; }, openMaps(app, web) { window.open(web); } };
+const bridge = window.Android || { series() { return '[]'; }, latest() { return ''; }, sensors() { return ''; }, backupInfo() { return ''; }, addReadings() {}, restoreReadings() {}, chooseFolder() {}, autoBackup() {}, takePhoto() {}, takePending() { return ''; }, deletePhoto() {}, exportBackup() {}, importBackup() {}, keepOn() {}, battery() { return ''; }, openMaps(app, web) { window.open(web); }, openWeb(url) { window.open(url, '_blank', 'noopener'); } };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
 const save = () => { try { localStorage.setItem('state', JSON.stringify(state)); localStorage.setItem('tags', JSON.stringify(tags)); } catch (e) { app.message('Speichern fehlgeschlagen. Bitte Sicherung erstellen.'); } };
 const state = migrate(load('state', {}));
@@ -30,9 +30,8 @@ function drawTags() {
 }
 function drawKm() {
   const now = new Date(), month = day(now).slice(0, 7), year = month.slice(0, 4);
-  $('monthName').textContent = now.toLocaleString('de-DE', { month: 'long' });
   $('kmMonth').textContent = num(sumKm(state, month)) + ' km';
-  $('kmYear').textContent = year + ': ' + num(sumKm(state, year)) + ' km';
+  $('kmYear').textContent = now.toLocaleString('de-DE', { month: 'long' }) + ' · ' + year + ': ' + num(sumKm(state, year)) + ' km';
   const stops = [].concat(...state.trips.map(t => t.stops)).sort((a, b) => b.t - a.t), last = stops[0];
   $('lastStop').textContent = last ? (last.place || 'Stopp') + ' · ' + new Date(last.t).toLocaleDateString('de-DE') : 'Noch keine Einträge';
   const months = monthsOf(state).slice(0, 18);
@@ -45,6 +44,7 @@ function drawKm() {
     ${s.id === active ? '<span class="sub">montiert</span>' : `<button data-mount="${s.id}">Montieren</button>`}
     <button data-del="${s.id}">Löschen</button></div>`).join('') || '<div class="sub">Noch kein Reifensatz eingetragen</div>';
   $('readings').innerHTML = state.readings.slice(-5).reverse().map(r => `<div class="row"><span class="sub" style="margin-right:auto">${new Date(r.t).toLocaleDateString('de-DE')}: ${num(r.km)} km</span><button data-rdel="${r.t}">Löschen</button></div>`).join('');
+  drawTasks();
 }
 const app = {
   ruuvi(mac, hex) {
@@ -121,8 +121,8 @@ function drawPlaces() {
   const me = here && { lat: here[0], lon: here[1] }, near = me && meters(me, placesAt) < 25000, from = near ? me : placesAt;
   places.forEach(p => { p.dist = meters(from, p) / 1000; });
   places.sort((a, b) => a.dist - b.dist);
-  $('places').innerHTML = `<div class="head"><div><b>${places.length} ${places.length === 1 ? 'Platz' : 'Plätze'}</b><div class="sub">Luftlinie ab ${near ? 'deinem Standort' : 'Kartenmitte'}</div></div><button data-close="1" aria-label="Liste schließen">✕</button></div>
-    <div class="list">${places.map((p, i) => `<button class="place" data-i="${i}"><i style="background:${p.color}"></i><span>${esc(p.name)}${p.name === p.kind ? '' : `<div class="sub">${p.kind}</div>`}</span><em>${num(p.dist, p.dist < 10 ? 1 : 0)} km</em></button>`).join('')}</div>`;
+  $('places').innerHTML = `<div class="head"><div><b>${places.length} Treffer</b><div class="sub">Luftlinie ab ${near ? 'deinem Standort' : 'Kartenmitte'}</div></div><button data-close="1" aria-label="Liste schließen">✕</button></div>
+    <div class="list">${places.map((p, i) => `<button class="place" data-i="${i}"><i style="background:${p.color}"></i><span>${esc(p.name)}${p.name === p.kind ? '' : `<div class="sub">${p.kind}</div>`}${p.notes.some(n => n === 'nur für Gäste') ? '<div class="sub">nur für Gäste</div>' : ''}</span><em>${num(p.dist, p.dist < 10 ? 1 : 0)} km</em></button>`).join('')}</div>`;
 }
 $('places').onclick = e => {
   if (e.target.dataset.close) { $('places').hidden = true; return; }
@@ -133,33 +133,35 @@ $('places').onclick = e => {
   map.setView([p.lat, p.lon], Math.max(map.getZoom(), 13), { animate: false });
   p.marker.openPopup();
 };
+const webLink = u => u && `<br><button class="web" data-web="${esc(u)}">${esc(new URL(u).hostname.replace(/^www\./, ''))} öffnen</button>`;
 const routeButton = p => `<br><button class="route" data-route="${p.lat},${p.lon}">Route in Google Maps</button>`;
-$('campBtn').onclick = async () => {
-  const c = map.getCenter(), at = `(around:25000,${c.lat.toFixed(4)},${c.lng.toFixed(4)})`;
-  $('mapInfo').textContent = 'Lade…'; $('campBtn').disabled = true;
+$('kind').innerHTML = Object.keys(KINDS).map(k => `<option value="${k}">${KINDS[k].label}</option>`).join('');
+async function loadPlaces() {
+  const c = map.getCenter(), k = $('kind').value, K = KINDS[k];
+  $('mapInfo').textContent = 'Lade…'; $('campBtn').disabled = $('kind').disabled = true;
   try {
-    const list = await overpass(`[out:json][timeout:25];(nwr[tourism=camp_site]${at};nwr[tourism=caravan_site]${at};);out center 200;`);
+    const list = await overpass(kindQuery(k, c.lat, c.lng));
     camps.clearLayers();
     placesAt = { lat: c.lat, lon: c.lng };
-    places = list.map(e => {
-      const p = e.center || e, t = e.tags || {}, camp = t.tourism === 'camp_site', kind = camp ? 'Campingplatz' : 'Stellplatz', color = camp ? '#2a8a4a' : '#8a4ab0', name = t.name || kind;
-      const m = L.circleMarker([p.lat, p.lon], { radius: 8, color, fillOpacity: .9 })
-        .bindPopup(`<b>${esc(name)}</b>${t.phone ? '<br>' + esc(t.phone) : ''}${t.website ? '<br>' + esc(t.website) : ''}${routeButton(p)}`).addTo(camps);
-      return { lat: p.lat, lon: p.lon, name, kind, color, marker: m };
-    });
+    places = list.map(e => placeOf(k, e));
+    for (const p of places) p.marker = L.circleMarker([p.lat, p.lon], { radius: 8, color: p.color, fillOpacity: .9 })
+      .bindPopup(`<b>${esc(p.name)}</b>${[p.name === p.kind ? '' : p.kind].concat(p.notes, p.phone).filter(Boolean).map(x => '<br>' + esc(x)).join('')}${webLink(p.web)}${routeButton(p)}`).addTo(camps);
     drawPlaces();
-    if (list.length && map.getZoom() < 10) map.setView(c, 10);
-    $('mapInfo').textContent = list.length ? list.length + ' Plätze um die Kartenmitte' : 'Keine Plätze im Umkreis der Kartenmitte';
+    const zoom = K.km > 10 ? 10 : K.km > 5 ? 11 : 12;
+    if (list.length && map.getZoom() < zoom) map.setView(c, zoom);
+    $('mapInfo').textContent = list.length ? list.length + ' ' + K.many + ' im Umkreis von ' + K.km + ' km' + (list.length === 500 ? ' (nicht alle)' : '') : K.many + ': nichts im Umkreis von ' + K.km + ' km gefunden';
   } catch (e) { $('mapInfo').textContent = e.message; }
-  $('campBtn').disabled = false;
-};
+  $('campBtn').disabled = $('kind').disabled = false;
+}
+$('campBtn').onclick = $('kind').onchange = loadPlaces;
 $('gmapsBtn').onclick = () => {
-  const c = map.getCenter(), at = c.lat.toFixed(5) + ',' + c.lng.toFixed(5);
-  bridge.openMaps('geo:' + at + '?z=11&q=Campingplatz', 'https://www.google.com/maps/search/Campingplatz/@' + at + ',11z');
+  const c = map.getCenter(), at = c.lat.toFixed(5) + ',' + c.lng.toFixed(5), q = encodeURIComponent(KINDS[$('kind').value].google);
+  bridge.openMaps('geo:' + at + '?z=11&q=' + q, 'https://www.google.com/maps/search/' + q + '/@' + at + ',11z');
 };
 $('map').addEventListener('click', e => {
   const to = e.target.dataset && e.target.dataset.route, url = 'https://www.google.com/maps/dir/?api=1&destination=' + to;
   if (to) bridge.openMaps(url, url);
+  if (e.target.dataset && e.target.dataset.web) bridge.openWeb(e.target.dataset.web);
 });
 let moved = false;
 function locateMap(auto) {                              // auto: nicht verschieben, wenn die Karte inzwischen bewegt wurde
