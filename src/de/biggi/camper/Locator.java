@@ -10,7 +10,7 @@ import java.util.List;
 
 /** Einmalige Standortsuche ueber alle eingeschalteten Quellen (GPS, WLAN/Mobilfunk). Nur auf dem Hauptthread benutzen. */
 class Locator implements LocationListener {
-    interface Result { void found(Location l); void failed(String reason); }
+    interface Result { void rough(Location l, long age); void found(Location l); void failed(String reason); }
 
     static final int GOOD_METERS = 100;
     static final long SETTLE_MS = 15000, TIMEOUT_MS = 90000, RECENT_MS = 120000;
@@ -20,7 +20,7 @@ class Locator implements LocationListener {
     final Result result;
     final Handler handler = new Handler(Looper.getMainLooper());
     boolean running, gps;
-    Location best;
+    Location best, rough;                                // rough: neuester bekannter Standort, auch alt oder ungenau
 
     Locator(Activity a, Result r) {
         activity = a;
@@ -29,17 +29,23 @@ class Locator implements LocationListener {
     }
 
     void start() {
-        if (running) return;
+        if (running) { if (rough != null) result.rough(rough, age(rough)); return; }
         if (activity.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
                 && activity.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             activity.requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
             result.failed("BIGGI darf den Standort nicht nutzen. Bitte in den Android-Einstellungen erlauben.");
             return;
         }
-        best = null;
+        best = rough = null;
         settled = false;
         gps = false;
         List<String> sources = lm.getProviders(true);
+        for (String p : sources) {
+            try {
+                Location l = lm.getLastKnownLocation(p);
+                if (l != null && (rough == null || age(l) < age(rough))) rough = l;
+            } catch (SecurityException | IllegalArgumentException e) { /* Quelle nicht erlaubt: naechste */ }
+        }
         sources.remove(LocationManager.PASSIVE_PROVIDER);
         for (String p : sources) {
             try {
@@ -53,6 +59,7 @@ class Locator implements LocationListener {
         if (!running) { result.failed("Der Standort ist auf dem Tablet ausgeschaltet."); return; }
         handler.postDelayed(settle, SETTLE_MS);
         handler.postDelayed(timeout, TIMEOUT_MS);
+        if (rough != null) result.rough(rough, age(rough));
         check();
     }
     void stop() {
@@ -61,7 +68,9 @@ class Locator implements LocationListener {
         try { lm.removeUpdates(this); } catch (SecurityException e) { /* Freigabe wurde entzogen */ }
     }
 
-    static long age(Location l) { return (SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1000000; }
+    static long age(Location l) {                        // die Uhrzeit zaehlt mit, falls das Tablet inzwischen neu gestartet wurde
+        return Math.max(0, Math.max((SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1000000, System.currentTimeMillis() - l.getTime()));
+    }
     void keep(Location l) { if (best == null || l.getAccuracy() < best.getAccuracy()) best = l; }
     void check() { if (running && best != null && best.getAccuracy() <= GOOD_METERS) finish(); }
     void finish() { stop(); result.found(best); }
@@ -78,7 +87,9 @@ class Locator implements LocationListener {
     @Override public void onLocationChanged(Location l) {
         if (!running) return;
         keep(l);
+        rough = l;
         if (settled) finish(); else check();
+        if (running) result.rough(l, 0);
     }
     @Override public void onStatusChanged(String p, int s, Bundle b) { }
     @Override public void onProviderEnabled(String p) { }

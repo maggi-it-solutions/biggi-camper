@@ -10,12 +10,26 @@ const legText = l => l ? (l.src === 'est' ? 'ca. ' : '') + num(l.km) + ' km' : '
 let draft = load('draft', null), locating = 0;
 
 let waiting = [];
-function locate(done, fail) {                            // fail bekommt den Grund als Text
-  waiting.push({ done, fail });
+function locate(done, fail, rough) {                     // fail bekommt den Grund als Text; rough(p, acc, alter) meldet vorab ungefaehre Standorte, true = reicht
+  const w = { done, fail, rough }, last = load('fix', null);
+  waiting.push(w);
+  if (rough && last && last.lat != null && rough({ lat: last.lat, lon: last.lon }, last.acc, Date.now() - last.t)) waiting = waiting.filter(x => x !== w);
   if (bridge.locate) bridge.locate();
   else navigator.geolocation.getCurrentPosition(p => located(p.coords.latitude, p.coords.longitude, Math.round(p.coords.accuracy), 'netz'), () => locateFailed('Kein Standort gefunden.'), { timeout: 60000 });
 }
-function located(lat, lon, acc, src) { try { localStorage.setItem('fix', JSON.stringify({ t: Date.now(), src })); } catch (e) {} const w = waiting; waiting = []; w.forEach(x => x.done({ lat, lon }, acc)); }
+function located(lat, lon, acc, src) { try { localStorage.setItem('fix', JSON.stringify({ t: Date.now(), src, lat, lon, acc })); } catch (e) {} const w = waiting; waiting = []; w.forEach(x => x.done({ lat, lon }, acc)); }
+function roughly(lat, lon, acc, age) { waiting = waiting.filter(x => !(x.rough && x.rough({ lat, lon }, acc, age))); }
+function quickLocate(done, fail, limit) {                // fuer Wetter und Ziele: done(p, alt); spaetestens nach limit ms, sonst nach der ganzen Suche
+  let old = null, over = false, timer = 0;
+  const end = f => { if (!over) { over = true; clearTimeout(timer); f(); } };
+  const giveUp = why => end(() => old ? done(old.p, true) : fail(why));
+  if (limit) timer = setTimeout(() => giveUp('Kein Standort gefunden.'), limit);
+  locate(p => end(() => done(p, false)), giveUp, (p, acc, age) => {
+    const use = over ? 'now' : roughUse(acc, age);
+    if (use === 'now') end(() => done(p, false)); else if (use && (!old || age < old.age)) old = { p, age };
+    return use === 'now';
+  });
+}
 function locateFailed(reason) { const w = waiting; waiting = []; w.forEach(x => x.fail(reason)); }
 
 // --- Formular. Der Entwurf wird laufend gesichert, weil Android die App waehrend der Kamera beenden kann.
@@ -215,6 +229,6 @@ function restore(text) {
 function changed() { save(); redraw(); resolveRoutes(); }
 function redraw() { drawDiary(); drawKm(); drawMap(); }
 
-Object.assign(app, { pendingReady, located, locateFailed });
+Object.assign(app, { pendingReady, located, roughly, locateFailed });
 if (draft) { show('diary'); drawForm(); }
 redraw(); pendingReady(); resolveRoutes();

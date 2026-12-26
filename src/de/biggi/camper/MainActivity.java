@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
         });
         setContentView(web);
         locator = new Locator(this, new Locator.Result() {
+            @Override public void rough(Location l, long age) { js("app.roughly(" + l.getLatitude() + "," + l.getLongitude() + "," + Math.round(l.getAccuracy()) + "," + age + ")"); }
             @Override public void found(Location l) { js("app.located(" + l.getLatitude() + "," + l.getLongitude() + "," + Math.round(l.getAccuracy()) + ",'" + (LocationManager.GPS_PROVIDER.equals(l.getProvider()) ? "gps" : "netz") + "')"); }
             @Override public void failed(String reason) { js("app.locateFailed('" + reason + "')"); }
         });

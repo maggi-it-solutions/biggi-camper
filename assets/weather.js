@@ -4,9 +4,9 @@ const HOUR = 3600000;
 
 function weatherPlace(done) {                           // Tablet-Standort, sonst letzter Stopp, sonst Zuhause
   const stops = [].concat(...state.trips.map(t => t.stops)).filter(p => p.lat != null).sort((a, b) => b.t - a.t);
-  locate(p => {
+  quickLocate((p, old) => {
     const near = stops.find(s => meters(s, p) < 2000);
-    done(p, near && near.place || (state.home && meters(state.home, p) < 2000 ? 'Zuhause' : 'Aktueller Standort'));
+    done(p, near && near.place || (state.home && meters(state.home, p) < 2000 ? 'Zuhause' : old ? 'Letzter Standort' : 'Aktueller Standort'));
   }, why => {
     if (stops[0]) done(stops[0], (stops[0].place || 'Letzter Stopp') + ' (letzter Stopp)');
     else if (state.home) done(state.home, 'Zuhause');

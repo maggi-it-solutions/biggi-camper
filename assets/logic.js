@@ -169,6 +169,9 @@ function timeTicks(from, to, max) {                     // Ortszeit: volle Stund
   return out;
 }
 
+// Reicht ein ungenauer oder aelterer Standort? 'now' = sofort nehmen, 'old' = nur, wenn nichts Besseres kommt
+const roughUse = (acc, age) => acc <= 5000 && age < 30 * 60000 ? 'now' : acc <= 20000 && age < 24 * 3600000 ? 'old' : '';
+
 // --- Sensorstatus. level: good, warn, bad, off
 const since = (now, t) => { const m = Math.max(0, Math.round((now - t) / 60000)); return m < 1 ? 'gerade eben' : 'vor ' + (m < 120 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' Tagen'); };
 function sensorStatus(now, on, list, shunt, fix, backup) {
@@ -227,7 +230,7 @@ function webUrl(w) {                                    // Kartendaten kann jede
   if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s.replace(/^\/+/, '');
   try { const u = new URL(s); return /^https?:$/.test(u.protocol) && !u.username && /^[^.]+(\.[^.]+)+$/.test(u.hostname) ? u.href : ''; } catch (e) { return ''; }
 }
-const kindQuery = (k, lat, lon) => `[out:json][timeout:25];(${KINDS[k].q.map(f => `nwr${f}["access"!~"^(private|no)$"](around:${KINDS[k].km * 1000},${lat.toFixed(4)},${lon.toFixed(4)});`).join('')});out center 500;`;
+const kindQuery = (k, lat, lon, km = KINDS[k].km) => `[out:json][timeout:25];(${KINDS[k].q.map(f => `nwr${f}["access"!~"^(private|no)$"](around:${km * 1000},${lat.toFixed(4)},${lon.toFixed(4)});`).join('')});out center 500;`;
 function placeOf(k, e) {                                // OSM-Objekt -> Ort; Eigenschaften nur, wenn eingetragen
   const p = e.center || e, t = e.tags || {}, camp = t.tourism === 'camp_site', site = camp || t.tourism === 'caravan_site';
   const kind = k === 'camp' ? (camp ? 'Campingplatz' : 'Stellplatz') : k === 'dump' ? (site ? 'Entsorgung am ' + (camp ? 'Campingplatz' : 'Stellplatz') : 'Entsorgungsstation')
@@ -237,7 +240,7 @@ function placeOf(k, e) {                                // OSM-Objekt -> Ort; Ei
   return { lat: p.lat, lon: p.lon, kind, name: t.name || t.brand || t.operator || kind, notes, phone: t.phone || t['contact:phone'] || '', web: webUrl(t.website || t['contact:website'] || t.url), color: KINDS[k].color || (camp ? '#2a8a4a' : '#8a4ab0') };
 }
 // --- Wohin am Wochenende? Entfernungen in Strassen-km, geschaetzt als Luftlinie mal 1,3
-const ROAD = 1.3;
+const ROAD = 1.3, NEAR = 10;                            // NEAR: Plaetze im Umkreis von 10 km um das Ziel
 function weekendDays(today, n) {                        // Samstag und Sonntag; am Sonntag schon das naechste Wochenende
   const d = new Date(today + 'T12:00'), w = d.getDay();
   d.setDate(d.getDate() + (w ? 6 - w : 6) + 7 * n);
@@ -246,24 +249,23 @@ function weekendDays(today, n) {                        // Samstag und Sonntag; 
 }
 function weekendQuery(p, km) {
   const r = Math.round(km / ROAD * 1000), at = `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`;
-  return `[out:json][timeout:25];node[place~"^(town|city)$"](around:${r},${at});out;nwr[tourism~"^(camp_site|caravan_site)$"]["access"!~"^(private|no)$"](around:${r + 25000},${at});out ids center;`;
+  return `[out:json][timeout:25];node[place~"^(town|city)$"](around:${r},${at});out;nwr[tourism~"^(camp_site|caravan_site)$"]["access"!~"^(private|no)$"](around:${r + NEAR * 1000},${at});out ids center;`;
 }
-function weekendSpots(elements, from, km, own) {        // hoechstens 48 gut verteilte Orte mit mindestens 3 Plaetzen in 25 km
+function weekendSpots(elements, from, km, own) {        // hoechstens 48 gut verteilte Orte mit mindestens 3 Plaetzen im Umkreis
   const max = km / ROAD * 1000, gap = max / 4.5, camps = [], towns = [];
   for (const e of elements) {
     const p = e.center || e;
     if (e.tags && e.tags.place) towns.push({ lat: p.lat, lon: p.lon, name: e.tags['name:de'] || e.tags.name }); else if (p.lat != null) camps.push(p);
   }
   const count = p => {
-    let near = 0, all = 0;
-    for (const c of camps) if (Math.abs(c.lat - p.lat) < 0.23) { const m = meters(c, p); if (m <= 25000) { all++; if (m <= 10000) near++; } }
-    p.count = all; p.near = near; p.air = meters(from, p) / 1000; p.km = p.air * ROAD;
+    p.count = camps.filter(c => Math.abs(c.lat - p.lat) < 0.1 && meters(c, p) <= NEAR * 1000).length;
+    p.air = meters(from, p) / 1000; p.km = p.air * ROAD;
     return p;
   };
   const fits = p => p.name && p.air >= 15 && p.air * 1000 <= max, out = [];
   const add = (list, limit, space) => { for (const p of list) if (out.length < limit && out.every(o => meters(o, p) >= space)) out.push(p); };
   add(own.map(count).filter(fits).sort((a, b) => b.own - a.own), 10, 5000);
-  add(towns.map(count).filter(p => fits(p) && p.count >= 3).sort((a, b) => b.near - a.near || b.count - a.count), 48, gap);
+  add(towns.map(count).filter(p => fits(p) && p.count >= 3).sort((a, b) => b.count - a.count), 48, gap);
   return out;
 }
 const weekendWeather = d => d.time.map((t, i) => ({ code: d.weather_code[i], max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], rain: d.precipitation_sum[i], prob: d.precipitation_probability_max[i],
@@ -288,4 +290,4 @@ function bestSpots(spots, km) {                         // drei Ziele in verschi
   for (const p of ok.sort((a, b) => b.rank - a.rank)) if (out.length < 3 && out.every(o => meters(o, p) > km / ROAD * 1000 / 3)) out.push(p);
   return out;
 }
-if (typeof module !== 'undefined') module.exports = { weekendDays, weekendQuery, weekendSpots, weekendWeather, dayText, dayScore, bestSpots, addMonths, taskState, taskNext, KINDS, webUrl, kindQuery, placeOf, niceScale, splitGaps, timeTicks, sensorStatus, levelSetup, levelZero, levelNow, levelText, parseShunt, shuntValues, duration, parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating, weatherText, weatherHints };
+if (typeof module !== 'undefined') module.exports = { roughUse, NEAR, weekendDays, weekendQuery, weekendSpots, weekendWeather, dayText, dayScore, bestSpots, addMonths, taskState, taskNext, KINDS, webUrl, kindQuery, placeOf, niceScale, splitGaps, timeTicks, sensorStatus, levelSetup, levelZero, levelNow, levelText, parseShunt, shuntValues, duration, parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating, weatherText, weatherHints };

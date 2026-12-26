@@ -138,13 +138,16 @@ assert.ok(sc({ gust: 80 }) < sc({}) - 15 && sc({ code: 96 }) < sc({}) - 10 && sc
 assert.deepStrictEqual([{}, { sun: 6 }, { sun: 1 }, { rain: 4, prob: 80, sun: 1, code: 61 }, { rain: 4, prob: 80, sun: 7, code: 80 }, { rain: 3, prob: 90, sun: 0, code: 73 }, { rain: 3, prob: 90, sun: 7, code: 85 }, { code: 95 }, { rain: 2, prob: 10 }].map(o => L.dayText(wd(o))),
   ['sonnig', 'teils sonnig', 'bedeckt', 'Regen', 'Sonne und Schauer', 'Schnee', 'Sonne und Schneeschauer', 'Gewitter', 'sonnig']);
 const O = { lat: 50, lon: 8 }, town = (name, lat, lon, n) => [{ type: 'node', lat, lon, tags: { place: 'town', name } }].concat(Array.from({ length: n }, (_, i) => ({ type: 'way', id: i, center: { lat: lat + i / 1000, lon } })));
-const found = L.weekendSpots([].concat(town('Nah', 50.02, 8, 9), town('Nord', 50.6, 8, 5), town('Nord-Nachbar', 50.62, 8, 4), town('Ost', 50, 8.9, 3), town('Leer', 49.4, 8, 2), town('Weit', 52, 8, 9)), O, 150, [{ lat: 49.5, lon: 8, name: 'Lieblingsplatz', own: 4.5 }, { lat: 53, lon: 8, name: 'Zu weit', own: 5 }]);
-assert.deepStrictEqual(found.map(p => p.name + ' ' + p.count), ['Lieblingsplatz 2', 'Nord 9', 'Ost 3']);
+const found = L.weekendSpots([].concat(town('Nah', 50.02, 8, 9), town('Nord', 50.6, 8, 5), town('Nord-Nachbar', 50.62, 8, 4), town('Ost', 50, 8.9, 3), town('Leer', 49.4, 8, 2), town('Plaetze 15 km weg', 50.35, 7.2, 0), town('Dort', 50.485, 7.2, 5).slice(1), town('Weit', 52, 8, 9)), O, 150, [{ lat: 49.5, lon: 8, name: 'Lieblingsplatz', own: 4.5 }, { lat: 53, lon: 8, name: 'Zu weit', own: 5 }]);
+assert.deepStrictEqual(found.map(p => p.name + ' ' + p.count), ['Lieblingsplatz 0', 'Nord 9', 'Ost 3']);
 found.forEach((p, i) => { p.days = [wd({ sun: [10, 11, 11][i] }), wd({ sun: [10, 11, 2][i] })]; });
 assert.deepStrictEqual(L.bestSpots(found, 150).map(p => p.name), ['Lieblingsplatz', 'Nord', 'Ost']);
 found[0].days = [wd({ sun: 7 }), wd({ sun: 7 })]; assert.strictEqual(L.bestSpots(found, 150)[0].name, 'Nord');   // deutlich schoeneres Wetter schlaegt den eigenen Platz
 found[0].days = found[0].days.map(d => Object.assign({}, d, { rain: 9, prob: 90, sun: 0 })); found[2].days = [];
 assert.deepStrictEqual(L.bestSpots(found, 150).map(p => p.name), ['Nord', 'Lieblingsplatz']);
+
+// Ungefaehrer Standort
+assert.deepStrictEqual([[30, 0], [5000, 29 * 6e4], [30, 31 * 6e4], [9000, 0], [30, 25 * 36e5], [50000, 0]].map(x => L.roughUse(...x)), ['now', 'now', 'old', 'old', '', '']);
 
 // Sensorstatus
 const M = 60000, all = { bt: true, perm: true, gps: true, loc: true }, st = (on, tg, sh, fx, bk) => L.sensorStatus(now, Object.assign({}, all, on), tg, sh, fx, bk).map(c => c.text + '/' + c.level);

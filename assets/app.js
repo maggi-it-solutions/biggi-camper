@@ -136,24 +136,24 @@ $('places').onclick = e => {
 const webLink = u => u && `<br><button class="web" data-web="${esc(u)}">${esc(new URL(u).hostname.replace(/^www\./, ''))} öffnen</button>`;
 const routeButton = p => `<br><button class="route" data-route="${p.lat},${p.lon}">Route in Google Maps</button>`;
 $('kind').innerHTML = Object.keys(KINDS).map(k => `<option value="${k}">${KINDS[k].label}</option>`).join('');
-async function loadPlaces() {
-  const c = map.getCenter(), k = $('kind').value, K = KINDS[k];
+async function loadPlaces(near) {                       // near: kleinerer Umkreis in km
+  const c = map.getCenter(), k = $('kind').value, K = KINDS[k], km = near || K.km;
   $('mapInfo').textContent = 'Lade…'; $('campBtn').disabled = $('kind').disabled = true;
   try {
-    const list = await overpass(kindQuery(k, c.lat, c.lng));
+    const list = await overpass(kindQuery(k, c.lat, c.lng, km));
     camps.clearLayers();
     placesAt = { lat: c.lat, lon: c.lng };
     places = list.map(e => placeOf(k, e));
     for (const p of places) p.marker = L.circleMarker([p.lat, p.lon], { radius: 8, color: p.color, fillOpacity: .9 })
       .bindPopup(`<b>${esc(p.name)}</b>${[p.name === p.kind ? '' : p.kind].concat(p.notes, p.phone).filter(Boolean).map(x => '<br>' + esc(x)).join('')}${webLink(p.web)}${routeButton(p)}`).addTo(camps);
     drawPlaces();
-    const zoom = K.km > 10 ? 10 : K.km > 5 ? 11 : 12;
+    const zoom = km > 10 ? 10 : km > 5 ? 11 : 12;
     if (list.length && map.getZoom() < zoom) map.setView(c, zoom);
-    $('mapInfo').textContent = list.length ? list.length + ' ' + K.many + ' im Umkreis von ' + K.km + ' km' + (list.length === 500 ? ' (nicht alle)' : '') : K.many + ': nichts im Umkreis von ' + K.km + ' km gefunden';
+    $('mapInfo').textContent = list.length ? list.length + ' ' + K.many + ' im Umkreis von ' + km + ' km' + (list.length === 500 ? ' (nicht alle)' : '') : K.many + ': nichts im Umkreis von ' + km + ' km gefunden';
   } catch (e) { $('mapInfo').textContent = e.message; }
   $('campBtn').disabled = $('kind').disabled = false;
 }
-$('campBtn').onclick = $('kind').onchange = loadPlaces;
+$('campBtn').onclick = $('kind').onchange = () => loadPlaces();
 $('gmapsBtn').onclick = () => {
   const c = map.getCenter(), at = c.lat.toFixed(5) + ',' + c.lng.toFixed(5), q = encodeURIComponent(KINDS[$('kind').value].google);
   bridge.openMaps('geo:' + at + '?z=11&q=' + q, 'https://www.google.com/maps/search/' + q + '/@' + at + ',11z');
@@ -167,8 +167,22 @@ let moved = false;
 function locateMap(auto) {                              // auto: nicht verschieben, wenn die Karte inzwischen bewegt wurde
   moved = false;
   $('mapInfo').textContent = 'Suche Standort…';
-  locate((p, acc) => { here = [p.lat, p.lon]; $('mapInfo').textContent = acc > 100 ? 'Nur auf ca. ' + num(acc) + ' m genau' : ''; drawMap(); if (!$('places').hidden) drawPlaces(); if (!auto || !moved) map.setView(here, auto ? 11 : 13); },
-    why => { $('mapInfo').textContent = why; });
+  let age = Infinity;                                   // Alter des vorab gezeigten Standorts
+  const put = (p, old) => {
+    here = [p.lat, p.lon]; drawMap();
+    marker.setTooltipContent(old ? 'Zuletzt hier' : 'Du bist hier');
+    if (!$('places').hidden) drawPlaces();
+    if (!moved) map.setView(here, auto || old ? 11 : 13);
+  };
+  const text = t => { if (/Standort|genau/.test($('mapInfo').textContent) || !$('mapInfo').textContent) $('mapInfo').textContent = t; };   // Suchergebnis nicht ueberschreiben
+  locate((p, acc) => { put(p, false); text(acc > 100 ? 'Nur auf ca. ' + num(acc) + ' m genau' : ''); },
+    why => text(age < Infinity ? 'Standort ' + since(Date.now(), Date.now() - age) + '. ' + why : why),
+    (p, acc, a) => {
+      if (!roughUse(acc, a) || a > age) return false;
+      age = a; put(p, a > 10 * 60000);
+      text('Ungefährer Standort' + (a > 60000 ? ' (' + since(Date.now(), Date.now() - a) + ')' : '') + ', suche genauer…');
+      return false;
+    });
 }
 $('hereBtn').onclick = () => locateMap(false);
 function show(p) {
