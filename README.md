@@ -1,6 +1,6 @@
 # BIGGI Camper
 
-Android-App für das Camper-Tablet: RuuviTag-Temperaturen mit dauerhaftem Verlauf (SQLite, bei geschlossener App alle 15 Minuten), automatische Sicherung, Wasserwaage über einen fest montierten RuuviTag, Bordbatterie über Victron SmartShunt (nur lesend per Bluetooth), Reisetagebuch mit Fotos, Bewertungen und automatisch berechneten Strecken, Reifen-Kilometer und Karte mit Campingplätzen, Entsorgung, Trinkwasser, Tankstellen, Gas und Supermärkten, Termine nach Datum oder Tachostand, Wochenendziele nach Wetter.
+Android-App für das Camper-Tablet: RuuviTag-Temperaturen mit dauerhaftem Verlauf (SQLite, bei geschlossener App alle 15 Minuten), automatische Sicherung, Wasserwaage über einen fest montierten RuuviTag, Bordbatterie über Victron SmartShunt (nur lesend per Bluetooth), Reisetagebuch mit Fotos, Bewertungen und automatisch berechneten Strecken, Reifen-Kilometer und Karte mit Campingplätzen, Entsorgung, Trinkwasser, Tankstellen, Gas und Supermärkten, Termine nach Datum oder Tachostand, Wochenendziele nach Wetter, Restschuld eines zinsfreien Darlehens.
 
 Alle Daten liegen nur auf dem Tablet. Zur Streckenberechnung gehen die Koordinaten der Stopps und von Zuhause an den öffentlichen OSRM-Dienst, für das Wetter der auf etwa 1 km gerundete Standort an [Open-Meteo](https://open-meteo.com/).
 

@@ -290,4 +290,18 @@ function bestSpots(spots, km) {                         // drei Ziele in verschi
   for (const p of ok.sort((a, b) => b.rank - a.rank)) if (out.length < 3 && out.every(o => meters(o, p) > km / ROAD * 1000 / 3)) out.push(p);
   return out;
 }
-if (typeof module !== 'undefined') module.exports = { roughUse, NEAR, weekendDays, weekendQuery, weekendSpots, weekendWeather, dayText, dayScore, bestSpots, addMonths, taskState, taskNext, KINDS, webUrl, kindQuery, placeOf, niceScale, splitGaps, timeTicks, sensorStatus, levelSetup, levelZero, levelNow, levelText, parseShunt, shuntValues, duration, parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating, weatherText, weatherHints };
+
+// --- Abbezahlen: zinsfreies Darlehen mit fester Monatsrate. loan = { sum, rate, first } mit Betraegen in Cent
+function parseEuro(text) {                              // '12.000', '12000', '150,50', '150.50 €' in Cent, sonst null
+  let v = String(text).replace(/[\s€]/g, '');
+  if (v.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(v)) v = v.replace(/\./g, '').replace(',', '.');
+  return /^\d+(\.\d{1,2})?$/.test(v) && Number(v) > 0 ? Math.round(Number(v) * 100) : null;
+}
+function loanState(l, today) {                          // jede Rate gilt an ihrem Tag als bezahlt
+  const count = Math.ceil(l.sum / l.rate), rateAt = i => i < count - 1 ? l.rate : l.sum - (count - 1) * l.rate;
+  let n = 0;
+  while (n < count && addMonths(l.first, n) <= today) n++;
+  const paid = n === count ? l.sum : n * l.rate;
+  return { count, n, paid, left: l.sum - paid, part: paid / l.sum, end: addMonths(l.first, count - 1), last: rateAt(count - 1), next: n < count ? { date: addMonths(l.first, n), sum: rateAt(n) } : null };
+}
+if (typeof module !== 'undefined') module.exports = { parseEuro, loanState, roughUse, NEAR, weekendDays, weekendQuery, weekendSpots, weekendWeather, dayText, dayScore, bestSpots, addMonths, taskState, taskNext, KINDS, webUrl, kindQuery, placeOf, niceScale, splitGaps, timeTicks, sensorStatus, levelSetup, levelZero, levelNow, levelText, parseShunt, shuntValues, duration, parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating, weatherText, weatherHints };

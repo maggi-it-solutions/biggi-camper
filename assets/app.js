@@ -44,7 +44,7 @@ function drawKm() {
     ${s.id === active ? '<span class="sub">montiert</span>' : `<button data-mount="${s.id}">Montieren</button>`}
     <button data-del="${s.id}">Löschen</button></div>`).join('') || '<div class="sub">Noch kein Reifensatz eingetragen</div>';
   $('readings').innerHTML = state.readings.slice(-5).reverse().map(r => `<div class="row"><span class="sub" style="margin-right:auto">${new Date(r.t).toLocaleDateString('de-DE')}: ${num(r.km)} km</span><button data-rdel="${r.t}">Löschen</button></div>`).join('');
-  drawTasks();
+  drawTasks(); drawLoan();
 }
 const app = {
   ruuvi(mac, hex) {
@@ -189,6 +189,7 @@ function show(p) {
   if (picking) { picking = null; $('mapInfo').textContent = ''; }
   document.querySelectorAll('main').forEach(x => x.classList.toggle('on', x.id === p));
   if (p === 'mapp') initMap();
+  if (p === 'loan') loanForm();
   app.shown(p);
 }
 // Kacheln der Startseite fuehren in die Bereiche; Knoepfe und Felder darin behalten ihre eigene Funktion

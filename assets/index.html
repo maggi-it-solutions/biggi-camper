@@ -74,6 +74,8 @@ textarea{flex:1}
 .ret{border-top:1px solid #2a343c;padding-top:12px}.ret input{width:24px;height:24px}
 #toast{display:none;position:fixed;left:50%;bottom:30px;transform:translateX(-50%);z-index:2000;background:#f2a93b;color:#101418;border-radius:10px;padding:14px 20px}
 @media(max-width:940px){nav{gap:6px}nav button{padding:9px 12px;font-size:16px}#today{margin-left:4px;font-size:15px}#battery{margin-left:6px;font-size:15px}}
+.meter{height:12px;border-radius:6px;background:#2a343c;overflow:hidden;margin:8px 0}.meter i{display:block;height:100%;background:#f2a93b}
+#home .pair{display:flex;gap:10px}#home .pair .grow{flex:1 1 0}#home #loanCard{flex:0 1 270px;margin-top:10px}#loanTile{white-space:nowrap}#home .meter{height:6px;margin:5px 0 0}
 </style></head><body>
 <nav><b id="logo" role="button" tabindex="0" aria-label="BIGGI, zum Hauptmenü">BIGGI</b><button id="due" hidden></button><span id="today"></span><span id="battery"></span></nav>
 <main id="home" class="on">
@@ -84,8 +86,9 @@ textarea{flex:1}
     <div class="stack"><div class="card tile" data-go="power" role="button" tabindex="0"><h2>Bordbatterie</h2><div id="shuntTile"></div><div class="sub" id="shuntSub"></div></div>
       <div class="card tile" data-go="level" role="button" tabindex="0"><h2>Wasserwaage</h2><div id="levelTile"></div></div></div>
   </div>
-  <div class="card tile wide" data-go="diary" role="button" tabindex="0"><div class="grow"><h2>Tagebuch</h2><div id="lastStop"></div></div>
+  <div class="pair"><div class="card tile wide grow" data-go="diary" role="button" tabindex="0"><div class="grow"><h2>Tagebuch</h2><div id="lastStop"></div></div>
     <button id="newBtn">+ Neuer Stopp</button><button id="keep">Display anlassen</button></div>
+    <div class="card tile" id="loanCard" data-go="loan" role="button" tabindex="0"><h2>Abbezahlt</h2><div id="loanTile"></div></div></div>
   <div id="sensors" aria-label="Sensorstatus"></div>
 </main>
 <main id="weekend"><h2>Wohin am Wochenende?</h2>
@@ -123,6 +126,15 @@ textarea{flex:1}
     <div class="row"><input id="keyIn" style="flex:1;min-width:0" placeholder="Schlüssel, 32 Zeichen" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Schlüssel des SmartShunt"><button id="keyBtn">Speichern</button></div>
     <div class="sub" style="margin-top:8px"><span id="keyState"></span> Er bleibt auf dem Tablet und ist nicht in der Sicherung enthalten.</div></div>
 </div></main>
+<main id="loan"><div class="grid">
+  <div class="card" id="loanInfo"></div>
+  <div class="card"><h2>Darlehen</h2>
+    <div class="row"><span class="lbl" style="width:95px">Betrag</span><input id="loanSum" style="width:150px" inputmode="decimal" autocomplete="off" placeholder="z. B. 10.000" aria-label="Geliehener Betrag in Euro"> €</div>
+    <div class="row"><span class="lbl" style="width:95px">Rate</span><input id="loanRate" style="width:150px" inputmode="decimal" autocomplete="off" placeholder="z. B. 100" aria-label="Monatsrate in Euro"> € im Monat</div>
+    <div class="row"><span class="lbl" style="width:95px">Erste Rate</span><input id="loanFirst" type="date" aria-label="Datum der ersten Rate"></div>
+    <div class="row"><button id="loanSave" class="on">Speichern</button><button id="loanDel">Löschen</button></div>
+    <div class="sub" style="margin-top:8px">Ohne Zinsen gerechnet. Jede Rate zählt an ihrem Tag automatisch als bezahlt. Die Angaben bleiben auf dem Tablet und sind in der Sicherung enthalten.</div></div>
+</div></main>
 <main id="km"><div class="grid">
   <div>
     <div class="card"><h2>Termine</h2><div id="taskList"></div>
@@ -146,5 +158,5 @@ textarea{flex:1}
 </div></main>
 <main id="mapp"><div class="row" style="margin:0 0 8px"><select id="kind" aria-label="Was suchst du?"></select><button id="campBtn">Hier suchen</button><button id="gmapsBtn">In Google Maps suchen</button><button id="hereBtn">Tablet-Standort</button><span class="sub" id="mapInfo"></span></div><div class="maprow"><div id="map"></div><aside id="places" hidden></aside></div></main>
 <div id="toast"></div>
-<script src="leaflet.js"></script><script src="logic.js"></script><script src="app.js"></script><script src="tasks.js"></script><script src="weekend.js"></script><script src="diary.js"></script><script src="tech.js"></script><script src="history.js"></script><script src="weather.js"></script>
+<script src="leaflet.js"></script><script src="logic.js"></script><script src="app.js"></script><script src="tasks.js"></script><script src="loan.js"></script><script src="weekend.js"></script><script src="diary.js"></script><script src="tech.js"></script><script src="history.js"></script><script src="weather.js"></script>
 </body></html>

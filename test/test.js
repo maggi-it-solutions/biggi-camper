@@ -146,6 +146,17 @@ found[0].days = [wd({ sun: 7 }), wd({ sun: 7 })]; assert.strictEqual(L.bestSpots
 found[0].days = found[0].days.map(d => Object.assign({}, d, { rain: 9, prob: 90, sun: 0 })); found[2].days = [];
 assert.deepStrictEqual(L.bestSpots(found, 150).map(p => p.name), ['Nord', 'Lieblingsplatz']);
 
+// Abbezahlen (erfundene Betraege)
+assert.deepStrictEqual(['12.000', '12000', ' 12.000,00 € ', '150,5', '150.50', '1.234.567'].map(L.parseEuro), [1200000, 1200000, 1200000, 15050, 15050, 123456700]);
+assert.deepStrictEqual(['', '0', '-5', 'abc', '1,2,3', '1,234'].map(L.parseEuro), Array(6).fill(null));
+const loan = { sum: 100000, rate: 30000, first: '2026-01-31' }, ln = d => L.loanState(loan, d);
+assert.deepStrictEqual(ln('2026-01-30'), { count: 4, n: 0, paid: 0, left: 100000, part: 0, end: '2026-04-30', last: 10000, next: { date: '2026-01-31', sum: 30000 } });
+assert.deepStrictEqual(['2026-01-31', '2026-02-27', '2026-02-28', '2026-03-31'].map(d => ln(d).left), [70000, 70000, 40000, 10000]);
+assert.deepStrictEqual(ln('2026-03-31').next, { date: '2026-04-30', sum: 10000 });     // letzte Rate ist kleiner
+assert.deepStrictEqual([ln('2026-04-30'), ln('2040-01-01')].map(x => [x.n, x.left, x.part, x.next]), [[4, 0, 1, null], [4, 0, 1, null]]);
+assert.strictEqual(L.loanState({ sum: 60000, rate: 30000, first: '2026-01-01' }, '2026-01-01').last, 30000);
+assert.strictEqual(L.loanState({ sum: 5000, rate: 30000, first: '2026-01-01' }, '2025-01-01').next.sum, 5000);
+
 // Ungefaehrer Standort
 assert.deepStrictEqual([[30, 0], [5000, 29 * 6e4], [30, 31 * 6e4], [9000, 0], [30, 25 * 36e5], [50000, 0]].map(x => L.roughUse(...x)), ['now', 'now', 'old', 'old', '', '']);
 
