@@ -50,6 +50,9 @@ nav{flex-wrap:wrap}#logo{cursor:pointer;padding:10px 24px 10px 0;margin-top:-10p
 summary{cursor:pointer}#tempTable{border-spacing:18px 6px;font-variant-numeric:tabular-nums}
 #due{order:0;min-width:0;max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:7px 14px;font-size:16px;font-weight:700;background:#f2a93b;color:#101418}#due.bad{background:#ff7b6b}
 .task>span{flex:1;min-width:150px}.task i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:#5fd08a}.task i.warn{background:#f2a93b}.task i.bad{background:#ff7b6b;border-radius:2px}.task span.warn{color:#f2a93b}.task span.bad{color:#ff9d90}.tiny{width:75px}
+#wkBtn{padding:9px 12px;width:100%;color:#f2a93b;font-weight:700;font-size:16px}
+.wkgrid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));margin:10px 0}.wk{padding:12px 14px;display:flex;flex-direction:column;overflow-wrap:anywhere}.wk .title2{font-size:23px}.wk .row{margin-top:auto;padding-top:10px}
+.wkday{display:flex;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid #2a343c}.wkday b{width:26px;flex:none}.wkday .deg{font-size:26px;font-weight:700;line-height:1;width:48px;flex:none}.wkday .sub,.wkhead .sub,.wkfoot{font-size:14px}.wk>.sub{font-size:16px}
 #today{margin-left:8px;white-space:nowrap}#battery{white-space:nowrap;margin-left:12px;color:#93a4b0}#battery.low{color:#ff7b6b;font-weight:700}
 .card svg{width:100%;height:60px;margin-top:8px}
 input{background:#101418;color:inherit;border:1px solid #3a4650;border-radius:8px;padding:10px;font:inherit;max-width:100%}
@@ -77,13 +80,19 @@ textarea{flex:1}
   <div class="card" id="weather"></div>
   <div class="grid"><div id="tags"></div>
     <div class="stack"><div class="card tile" data-go="km" role="button" tabindex="0"><h2>Kilometer &amp; Termine</h2><div class="big" id="kmMonth"></div><div class="sub" id="kmYear"></div></div>
-      <div class="card tile" data-go="mapp" role="button" tabindex="0"><h2>Karte &amp; Plätze</h2><div>Campen, Wasser, Tanken, Einkaufen</div></div></div>
+      <div class="card tile" data-go="mapp" role="button" tabindex="0"><h2>Karte &amp; Plätze</h2><button id="wkBtn">Wochenendziel</button></div></div>
     <div class="stack"><div class="card tile" data-go="power" role="button" tabindex="0"><h2>Bordbatterie</h2><div id="shuntTile"></div><div class="sub" id="shuntSub"></div></div>
       <div class="card tile" data-go="level" role="button" tabindex="0"><h2>Wasserwaage</h2><div id="levelTile"></div></div></div>
   </div>
   <div class="card tile wide" data-go="diary" role="button" tabindex="0"><div class="grow"><h2>Tagebuch</h2><div id="lastStop"></div></div>
     <button id="newBtn">+ Neuer Stopp</button><button id="keep">Display anlassen</button></div>
   <div id="sensors" aria-label="Sensorstatus"></div>
+</main>
+<main id="weekend"><h2>Wohin am Wochenende?</h2>
+  <div class="row" style="margin:0 0 10px"><select id="wkWhen" aria-label="Wann?"></select>
+    <select id="wkKm" aria-label="Wie weit?"><option value="100">bis 100 km</option><option value="150">bis 150 km</option><option value="200">bis 200 km</option><option value="300">bis 300 km</option></select>
+    <button id="wkGo" class="on">Ziele suchen</button><span id="wkInfo" role="status"></span></div>
+  <div id="wkList"></div>
 </main>
 <main id="diary">
   <div class="row" style="margin:0 0 10px"><button id="newBtn2" class="on">+ Neuer Stopp</button>
@@ -137,5 +146,5 @@ textarea{flex:1}
 </div></main>
 <main id="mapp"><div class="row" style="margin:0 0 8px"><select id="kind" aria-label="Was suchst du?"></select><button id="campBtn">Hier suchen</button><button id="gmapsBtn">In Google Maps suchen</button><button id="hereBtn">Tablet-Standort</button><span class="sub" id="mapInfo"></span></div><div class="maprow"><div id="map"></div><aside id="places" hidden></aside></div></main>
 <div id="toast"></div>
-<script src="leaflet.js"></script><script src="logic.js"></script><script src="app.js"></script><script src="tasks.js"></script><script src="diary.js"></script><script src="tech.js"></script><script src="history.js"></script><script src="weather.js"></script>
+<script src="leaflet.js"></script><script src="logic.js"></script><script src="app.js"></script><script src="tasks.js"></script><script src="weekend.js"></script><script src="diary.js"></script><script src="tech.js"></script><script src="history.js"></script><script src="weather.js"></script>
 </body></html>

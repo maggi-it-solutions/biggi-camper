@@ -129,6 +129,23 @@ assert.strictEqual(L.placeOf('camp', { lat: 1, lon: 2, tags: { tourism: 'caravan
 assert.deepStrictEqual(['www.see.de', 'https://a.de/x?b=1&c=2', 'HTTP://A.de', 'https://a.de;https://b.de', '//a.de'].map(L.webUrl), ['https://www.see.de/', 'https://a.de/x?b=1&c=2', 'http://a.de/', 'https://a.de/', 'https://a.de/']);
 assert.deepStrictEqual(['', undefined, 'javascript:alert(1)', 'intent://x#Intent;end', 'file:///sdcard/a', 'keine', 'https://google.com@boese.de', 'tel:123'].map(L.webUrl), Array(8).fill(''));
 
+// Wochenende
+assert.deepStrictEqual(['2026-12-26', '2026-12-27', '2026-12-28', '2027-01-01'].map(d => L.weekendDays(d, 0)[0]), ['2026-12-26', '2027-01-02', '2027-01-02', '2027-01-02']);
+assert.deepStrictEqual(L.weekendDays('2026-12-26', 1), ['2027-01-02', '2027-01-03']); assert.deepStrictEqual(L.weekendDays('2026-03-23', 0), ['2026-03-28', '2026-03-29']);   // Zeitumstellung
+const wd = o => Object.assign({ code: 1, max: 22, min: 12, rain: 0, prob: 5, sun: 11, light: 13, gust: 25 }, o), sc = o => L.dayScore(wd(o));
+assert.ok(sc({}) > 95); assert.ok(sc({ code: 63, rain: 9, prob: 95, sun: 1, max: 13 }) < 25); assert.ok(sc({ max: 10 }) < sc({}) && sc({ max: 37 }) < sc({ max: 26 }));
+assert.ok(sc({ gust: 80 }) < sc({}) - 15 && sc({ code: 96 }) < sc({}) - 10 && sc({ min: -6 }) < sc({}) - 5); assert.ok(sc({ code: 75, max: -12, min: -20, gust: 120, rain: 20, prob: 100, sun: 0 }) === 0);
+assert.deepStrictEqual([{}, { sun: 6 }, { sun: 1 }, { rain: 4, prob: 80, sun: 1, code: 61 }, { rain: 4, prob: 80, sun: 7, code: 80 }, { rain: 3, prob: 90, sun: 0, code: 73 }, { rain: 3, prob: 90, sun: 7, code: 85 }, { code: 95 }, { rain: 2, prob: 10 }].map(o => L.dayText(wd(o))),
+  ['sonnig', 'teils sonnig', 'bedeckt', 'Regen', 'Sonne und Schauer', 'Schnee', 'Sonne und Schneeschauer', 'Gewitter', 'sonnig']);
+const O = { lat: 50, lon: 8 }, town = (name, lat, lon, n) => [{ type: 'node', lat, lon, tags: { place: 'town', name } }].concat(Array.from({ length: n }, (_, i) => ({ type: 'way', id: i, center: { lat: lat + i / 1000, lon } })));
+const found = L.weekendSpots([].concat(town('Nah', 50.02, 8, 9), town('Nord', 50.6, 8, 5), town('Nord-Nachbar', 50.62, 8, 4), town('Ost', 50, 8.9, 3), town('Leer', 49.4, 8, 2), town('Weit', 52, 8, 9)), O, 150, [{ lat: 49.5, lon: 8, name: 'Lieblingsplatz', own: 4.5 }, { lat: 53, lon: 8, name: 'Zu weit', own: 5 }]);
+assert.deepStrictEqual(found.map(p => p.name + ' ' + p.count), ['Lieblingsplatz 2', 'Nord 9', 'Ost 3']);
+found.forEach((p, i) => { p.days = [wd({ sun: [10, 11, 11][i] }), wd({ sun: [10, 11, 2][i] })]; });
+assert.deepStrictEqual(L.bestSpots(found, 150).map(p => p.name), ['Lieblingsplatz', 'Nord', 'Ost']);
+found[0].days = [wd({ sun: 7 }), wd({ sun: 7 })]; assert.strictEqual(L.bestSpots(found, 150)[0].name, 'Nord');   // deutlich schoeneres Wetter schlaegt den eigenen Platz
+found[0].days = found[0].days.map(d => Object.assign({}, d, { rain: 9, prob: 90, sun: 0 })); found[2].days = [];
+assert.deepStrictEqual(L.bestSpots(found, 150).map(p => p.name), ['Nord', 'Lieblingsplatz']);
+
 // Sensorstatus
 const M = 60000, all = { bt: true, perm: true, gps: true, loc: true }, st = (on, tg, sh, fx, bk) => L.sensorStatus(now, Object.assign({}, all, on), tg, sh, fx, bk).map(c => c.text + '/' + c.level);
 assert.deepStrictEqual(st({}, [], { key: '' }, null, {}), ['noch keiner/off', 'nicht eingerichtet/off', 'noch kein Standort/off', 'nicht eingerichtet/off']);

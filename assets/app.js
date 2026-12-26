@@ -98,10 +98,10 @@ function initMap() {
 }
 // Overpass-Server sind oft kurz ueberlastet: der Reihe nach versuchen, den Hauptserver zweimal
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass-api.de/api/interpreter'];
-async function overpass(query) {
+async function overpass(query, note = t => { $('mapInfo').textContent = t; }) {
   let reached = false;
   for (const [i, url] of OVERPASS.entries()) {
-    if (i) { $('mapInfo').textContent = 'Server antwortet nicht, neuer Versuch…'; await new Promise(ok => setTimeout(ok, 1500)); }
+    if (i) { note('Server antwortet nicht, neuer Versuch…'); await new Promise(ok => setTimeout(ok, 1500)); }
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 20000);
     try {
       const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), signal: stop.signal });

@@ -236,4 +236,56 @@ function placeOf(k, e) {                                // OSM-Objekt -> Ort; Ei
     k === 'fuel' && t['fuel:lpg'] === 'yes' ? 'mit Autogas' : '', t.opening_hours === '24/7' ? 'immer geöffnet' : t.opening_hours || ''].filter(Boolean);
   return { lat: p.lat, lon: p.lon, kind, name: t.name || t.brand || t.operator || kind, notes, phone: t.phone || t['contact:phone'] || '', web: webUrl(t.website || t['contact:website'] || t.url), color: KINDS[k].color || (camp ? '#2a8a4a' : '#8a4ab0') };
 }
-if (typeof module !== 'undefined') module.exports = { addMonths, taskState, taskNext, KINDS, webUrl, kindQuery, placeOf, niceScale, splitGaps, timeTicks, sensorStatus, levelSetup, levelZero, levelNow, levelText, parseShunt, shuntValues, duration, parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating, weatherText, weatherHints };
+// --- Wohin am Wochenende? Entfernungen in Strassen-km, geschaetzt als Luftlinie mal 1,3
+const ROAD = 1.3;
+function weekendDays(today, n) {                        // Samstag und Sonntag; am Sonntag schon das naechste Wochenende
+  const d = new Date(today + 'T12:00'), w = d.getDay();
+  d.setDate(d.getDate() + (w ? 6 - w : 6) + 7 * n);
+  const sat = day(d); d.setDate(d.getDate() + 1);
+  return [sat, day(d)];
+}
+function weekendQuery(p, km) {
+  const r = Math.round(km / ROAD * 1000), at = `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`;
+  return `[out:json][timeout:25];node[place~"^(town|city)$"](around:${r},${at});out;nwr[tourism~"^(camp_site|caravan_site)$"]["access"!~"^(private|no)$"](around:${r + 25000},${at});out ids center;`;
+}
+function weekendSpots(elements, from, km, own) {        // hoechstens 48 gut verteilte Orte mit mindestens 3 Plaetzen in 25 km
+  const max = km / ROAD * 1000, gap = max / 4.5, camps = [], towns = [];
+  for (const e of elements) {
+    const p = e.center || e;
+    if (e.tags && e.tags.place) towns.push({ lat: p.lat, lon: p.lon, name: e.tags['name:de'] || e.tags.name }); else if (p.lat != null) camps.push(p);
+  }
+  const count = p => {
+    let near = 0, all = 0;
+    for (const c of camps) if (Math.abs(c.lat - p.lat) < 0.23) { const m = meters(c, p); if (m <= 25000) { all++; if (m <= 10000) near++; } }
+    p.count = all; p.near = near; p.air = meters(from, p) / 1000; p.km = p.air * ROAD;
+    return p;
+  };
+  const fits = p => p.name && p.air >= 15 && p.air * 1000 <= max, out = [];
+  const add = (list, limit, space) => { for (const p of list) if (out.length < limit && out.every(o => meters(o, p) >= space)) out.push(p); };
+  add(own.map(count).filter(fits).sort((a, b) => b.own - a.own), 10, 5000);
+  add(towns.map(count).filter(p => fits(p) && p.count >= 3).sort((a, b) => b.near - a.near || b.count - a.count), 48, gap);
+  return out;
+}
+const weekendWeather = d => d.time.map((t, i) => ({ code: d.weather_code[i], max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], rain: d.precipitation_sum[i], prob: d.precipitation_probability_max[i],
+  sun: (d.sunshine_duration[i] || 0) / 3600, light: (d.daylight_duration[i] || 43200) / 3600, gust: d.wind_gusts_10m_max[i] })).filter(x => x.max != null);
+function dayText(d) {
+  const s = d.sun / d.light;
+  return d.code >= 95 ? 'Gewitter' : d.rain >= 1 && (d.prob == null || d.prob >= 40) ? (d.code >= 71 && d.code <= 77 || d.code === 85 || d.code === 86 ? (s >= 0.4 ? 'Sonne und Schneeschauer' : 'Schnee') : s >= 0.4 ? 'Sonne und Schauer' : 'Regen')
+    : s >= 0.65 ? 'sonnig' : s >= 0.3 ? 'teils sonnig' : 'bedeckt';
+}
+function dayScore(d) {                                  // 0 bis 100: Sonne 45, Temperatur 30, trocken 25; Abzug fuer Boeen, Gewitter, Frost
+  const part = (x, a, b) => Math.max(0, Math.min(1, (x - a) / (b - a)));
+  const temp = d.max > 28 ? 1 - part(d.max, 28, 38) : part(d.max, 4, 22), wet = Math.max(part(d.rain, 0.2, 6), part(d.prob || 0, 30, 100) * 0.7);
+  return Math.max(0, 45 * part(d.sun / d.light, 0, 0.8) + 30 * temp + 25 * (1 - wet) - 20 * part(d.gust, 45, 80) - (d.code >= 95 ? 15 : 0) - 10 * part(-d.min, 0, 8));
+}
+function bestSpots(spots, km) {                         // drei Ziele in verschiedenen Gegenden
+  const out = [], ok = spots.filter(p => p.days.length === 2);
+  for (const p of ok) {
+    const s = p.days.map(dayScore);
+    p.score = (s[0] + s[1]) / 2 * 0.8 + Math.min(...s) * 0.2;
+    p.rank = p.score + (p.own ? 4 : 0) - 5 * p.km / km;   // eigene gute Plaetze vor, bei Gleichstand das naehere Ziel
+  }
+  for (const p of ok.sort((a, b) => b.rank - a.rank)) if (out.length < 3 && out.every(o => meters(o, p) > km / ROAD * 1000 / 3)) out.push(p);
+  return out;
+}
+if (typeof module !== 'undefined') module.exports = { weekendDays, weekendQuery, weekendSpots, weekendWeather, dayText, dayScore, bestSpots, addMonths, taskState, taskNext, KINDS, webUrl, kindQuery, placeOf, niceScale, splitGaps, timeTicks, sensorStatus, levelSetup, levelZero, levelNow, levelText, parseShunt, shuntValues, duration, parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating, weatherText, weatherHints };
