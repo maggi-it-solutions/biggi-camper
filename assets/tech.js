@@ -1,6 +1,5 @@
 // Wasserwaage (RuuviTag im Bus) und Bordbatterie (Victron SmartShunt)
 const FRESH = 30000;                                    // aeltere Messwerte gelten nicht mehr als aktuell
-const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'aktuell' : 'vor ' + (m < 120 ? m + ' min' : Math.round(m / 60) + ' h'); };
 
 // --- Wasserwaage
 const accs = {};                                        // mac -> letzte Messungen { t, v }
@@ -98,7 +97,7 @@ function drawShunt() {
   const left = s && s.mins != null && s.amps < 0 ? 'reicht noch ca. ' + duration(s.mins) : '';
   $('shuntTile').textContent = big;
   $('shuntTile').classList.toggle('big', !!s); $('shuntTile').classList.toggle('low', !!s && s.soc != null && s.soc <= 20);
-  $('shuntSub').textContent = !s ? '' : !live ? ago(s.t) : left || flow(s.amps);
+  $('shuntSub').textContent = !s ? '' : !live ? since(Date.now(), s.t) : left || flow(s.amps);
   if (!$('power').classList.contains('on')) return;
   const row = (name, v) => v ? `<div class="row"><span class="sub" style="width:150px">${name}</span><b>${v}</b></div>` : '';
   $('shuntInfo').innerHTML = `<h2>Bordbatterie</h2><div class="big">${big}</div>` + (!s
@@ -106,7 +105,7 @@ function drawShunt() {
     : row('Spannung', num(s.volt, 2) + ' V') + row('Strom', flow(s.amps)) + row('Leistung', s.amps == null ? '' : num(Math.abs(s.amps * s.volt)) + ' W') + row('Restlaufzeit', left && duration(s.mins))
       + row('Entnommen', s.used == null ? '' : num(s.used, 1) + ' Ah') + row('Starterbatterie', s.starter == null ? '' : num(s.starter, 2) + ' V')
       + (s.soc == null ? '<div class="sub">Ladestand noch unbekannt. Der SmartShunt kennt ihn, sobald die Batterie einmal voll geladen war.</div>' : '')
-      + (s.alarm ? '<div class="hint">Der SmartShunt meldet einen Alarm. Details stehen in der Victron-App.</div>' : '') + `<div class="sub" style="margin-top:8px">${ago(s.t)}</div>`);
+      + (s.alarm ? '<div class="hint">Der SmartShunt meldet einen Alarm. Details stehen in der Victron-App.</div>' : '') + `<div class="sub" style="margin-top:8px">${since(Date.now(), s.t)}</div>`);
   $('keyState').textContent = shunt.key ? 'Schlüssel ist hinterlegt.' : 'Noch kein Schlüssel hinterlegt.';
 }
 $('keyBtn').onclick = () => {
@@ -116,6 +115,6 @@ $('keyBtn').onclick = () => {
   saveShunt(); drawShunt(); app.message('Schlüssel gespeichert');
 };
 function drawTech() { drawLevel(); drawShunt(); }
-app.shown = p => { if (p === 'level' && !setup) drawLevelSetup(); drawTech(); };
+app.shown = p => { if (p === 'temps') drawTemps(); if (p === 'level' && !setup) drawLevelSetup(); drawTech(); };
 drawLevelSetup(); drawTech();
 setInterval(drawTech, 5000);

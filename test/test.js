@@ -95,6 +95,25 @@ assert.deepStrictEqual(L.shuntValues(pack(-3.2, 820)), { mins: 600, volt: 12.8, 
 assert.strictEqual(L.shuntValues(pack(25, 1023)).soc, null); assert.strictEqual(L.shuntValues(pack(25, 1023)).amps, 25);
 assert.strictEqual(L.shuntValues(pack(1, 1010)), null);
 assert.deepStrictEqual([45, 600, 14400].map(L.duration), ['45 min', '10 h', '10 Tage']);
+// Diagrammachsen, Luecken, Zeitmarken
+assert.deepStrictEqual(L.niceScale(3.2, 21.7, 4), { min: 0, max: 25, step: 5, ticks: [0, 5, 10, 15, 20, 25] });
+assert.deepStrictEqual(L.niceScale(5, 5, 4).ticks, [4, 4.5, 5, 5.5, 6]); assert.deepStrictEqual(L.niceScale(-12.3, -1, 4).ticks, [-15, -10, -5, 0]);
+assert.deepStrictEqual(L.splitGaps([1, 2, 9, 10].map(t => ({ t })), 3).map(p => p.map(r => r.t)), [[1, 2], [9, 10]]); assert.deepStrictEqual(L.splitGaps([], 3), []);
+assert.deepStrictEqual(L.timeTicks(T('2026-06-01T10:20'), T('2026-06-02T10:20'), 7).map(x => x.text), ['12:00', '16:00', '20:00', '00:00', '04:00', '08:00']);
+assert.deepStrictEqual(L.timeTicks(T('2026-06-01T10:20'), T('2026-06-08T10:20'), 8).map(x => x.text), ['02.06.', '03.06.', '04.06.', '05.06.', '06.06.', '07.06.', '08.06.']);
+assert.deepStrictEqual(L.timeTicks(T('2025-06-10T10:20'), T('2026-06-10T10:20'), 5).map(x => x.text), ['07/2025', '10/2025', '01/2026', '04/2026']);
+assert(L.timeTicks(T('2010-01-01T10:20'), T('2026-06-10T10:20'), 6).length > 10);
+
+// Sensorstatus
+const M = 60000, all = { bt: true, perm: true, gps: true, loc: true }, st = (on, tg, sh, fx, bk) => L.sensorStatus(now, Object.assign({}, all, on), tg, sh, fx, bk).map(c => c.text + '/' + c.level);
+assert.deepStrictEqual(st({}, [], { key: '' }, null, {}), ['noch keiner/off', 'nicht eingerichtet/off', 'noch kein Standort/off', 'nicht eingerichtet/off']);
+assert.deepStrictEqual(st({}, [{ name: 'Innen', t: now }, { name: 'Bad', t: now - 3 * M }], { key: 'a', t: now }, { t: now - 5 * M, src: 'gps' }, { folder: 'x', at: now - 180 * M }),
+  ['2 da, gerade eben/good', 'gerade eben/good', 'vor 5 min/good', 'vor 3 h/good']);
+assert.deepStrictEqual(st({}, [{ name: 'Innen', t: now }, { name: 'Bad', t: now - 180 * M }], { key: 'a', t: now - 4320 * M }, { t: now - 5 * M, src: 'netz' }, { folder: 'x', at: now - 4320 * M }),
+  ['Bad vor 3 h/warn', 'vor 3 Tagen/bad', 'vor 5 min über WLAN/off', 'vor 3 Tagen/warn']);
+assert.deepStrictEqual(st({ bt: false, gps: false }, [{ name: 'Innen', t: now }], { key: 'a', t: now }, null, { folder: 'x', at: 1, error: true }), ['Bluetooth aus/bad', 'Bluetooth aus/bad', 'ausgeschaltet/bad', 'fehlgeschlagen/bad']);
+assert.strictEqual(st({ perm: false }, [], { key: '' }, null, {})[0], 'Standortfreigabe fehlt/bad'); assert.strictEqual(st({ loc: false }, [], { key: '' }, null, {})[0], 'Standort am Tablet aus/bad');
+
 (async () => {
   const subtle = require('crypto').webcrypto.subtle, adv = '100289a302b040af925d09a4d89aa0128bdef48c6298a9';
   assert.deepStrictEqual(await L.parseShunt(adv, 'aff4d0995b7d1e176c0c33ecb9e70dcd', subtle), full);

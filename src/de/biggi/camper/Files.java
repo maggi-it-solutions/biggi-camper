@@ -61,6 +61,8 @@ class Files {
         try (ZipOutputStream zip = new ZipOutputStream(c.getContentResolver().openOutputStream(target, "w"))) {
             zip.putNextEntry(new ZipEntry("tagebuch.json"));
             zip.write(json.getBytes("UTF-8"));
+            zip.putNextEntry(new ZipEntry("temperaturen.csv"));
+            Store.get(c).write(zip);
             for (File f : photos(c).listFiles()) {
                 if (!json.contains("\"" + f.getName() + "\"")) continue;     // nur Fotos aus dem Tagebuch
                 zip.putNextEntry(new ZipEntry("photos/" + f.getName()));
@@ -69,14 +71,20 @@ class Files {
         }
     }
 
-    /** Legt die Fotos ab und liefert tagebuch.json. */
+    /** Temperaturen aus einer gelesenen Sicherung, bis das Einspielen bestaetigt ist. */
+    static File readings(Context c) { return new File(c.getFilesDir(), "restore.csv"); }
+
+    /** Legt Fotos und Temperaturen ab und liefert tagebuch.json. */
     static String importZip(Context c, Uri source) throws IOException {
         String json = null;
+        readings(c).delete();
         try (ZipInputStream zip = new ZipInputStream(c.getContentResolver().openInputStream(source))) {
             for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
                 String n = e.getName();
                 if (n.equals("tagebuch.json")) json = read(zip);
-                else if (n.matches("photos/" + PHOTO) && json != null) {
+                else if (n.equals("temperaturen.csv")) {
+                    try (OutputStream out = new FileOutputStream(readings(c))) { copy(zip, out); }
+                } else if (n.matches("photos/" + PHOTO) && json != null) {
                     try (OutputStream out = new FileOutputStream(new File(photos(c), n.substring(7)))) { copy(zip, out); }
                 }
             }

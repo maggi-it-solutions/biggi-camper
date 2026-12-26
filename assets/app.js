@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const bridge = window.Android || { takePhoto() {}, takePending() { return ''; }, deletePhoto() {}, exportBackup() {}, importBackup() {}, keepOn() {}, battery() { return ''; }, openMaps(app, web) { window.open(web); } };
+const bridge = window.Android || { series() { return '[]'; }, latest() { return ''; }, sensors() { return ''; }, backupInfo() { return ''; }, addReadings() {}, restoreReadings() {}, chooseFolder() {}, autoBackup() {}, takePhoto() {}, takePending() { return ''; }, deletePhoto() {}, exportBackup() {}, importBackup() {}, keepOn() {}, battery() { return ''; }, openMaps(app, web) { window.open(web); } };
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
 const save = () => { try { localStorage.setItem('state', JSON.stringify(state)); localStorage.setItem('tags', JSON.stringify(tags)); } catch (e) { app.message('Speichern fehlgeschlagen. Bitte Sicherung erstellen.'); } };
 const state = migrate(load('state', {}));
@@ -8,13 +8,13 @@ const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'
 const num = (n, d = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 let map, marker, stopLayer, camps, picking = null, here = null;
 
-function spark(hist) {
-  if (hist.length < 2) return '<div class="sub">Verlauf entsteht, solange die App läuft</div>';
-  const t0 = hist[0][0], tw = hist[hist.length - 1][0] - t0 || 1;
-  const v = hist.map(h => h[1]), min = Math.min(...v), span = Math.max(...v) - min || 1;
-  const pts = hist.map(h => ((h[0] - t0) / tw * 300).toFixed(1) + ',' + (55 - (h[1] - min) / span * 50).toFixed(1)).join(' ');
+const isHidden = mac => (state.hidden || []).includes(mac);
+function spark(rows) {                                  // letzte 48 Stunden: [t, Mittel, Min, Max, Feuchte]
+  if (rows.length < 2) return '<div class="sub">Verlauf entsteht gerade</div>';
+  const t0 = rows[0][0], tw = rows[rows.length - 1][0] - t0, min = Math.min(...rows.map(r => r[2])), max = Math.max(...rows.map(r => r[3]));
+  const pts = rows.map(r => ((r[0] - t0) / tw * 300).toFixed(1) + ',' + (55 - (r[1] - min) / (max - min || 1) * 50).toFixed(1)).join(' ');
   return `<svg viewBox="0 0 300 60" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#f2a93b" stroke-width="2"/></svg>
-    <div class="sub">48 h: ${num(min, 1)} bis ${num(Math.max(...v), 1)} °C</div>`;
+    <div class="sub">48 h: ${num(min, 1)} bis ${num(max, 1)} °C</div>`;
 }
 const tagName = mac => { const i = Object.keys(tags).sort().indexOf(mac); return state.names[mac] || (i === 0 ? 'Innen' : i === 1 ? 'Kühlschrank' : 'Sensor ' + (i + 1)); };
 function drawTags() {
@@ -22,11 +22,10 @@ function drawTags() {
   const list = Object.keys(tags).sort();
   $('tags').innerHTML = list.map(mac => {
     const t = tags[mac], name = tagName(mac);
-    const age = Math.round((Date.now() - t.seen) / 60000);
-    return `<div class="card"><h2><input data-mac="${mac}" value="${esc(name)}"></h2>
+    return `<div class="card tile" data-tag="${mac}" role="button" tabindex="0"><h2><input data-mac="${mac}" value="${esc(name)}"></h2>
       <div class="big">${num(t.temp, 1)} °C</div>
-      <div class="sub">${t.hum == null ? '' : num(t.hum) + ' % Feuchte · '}${t.volt == null ? '' : 'Batterie ' + num(t.volt, 2) + ' V · '}${age < 2 ? 'aktuell' : 'vor ' + (age < 120 ? age + ' min' : Math.round(age / 60) + ' h')}</div>
-      ${spark(t.hist)}</div>`;
+      <div class="sub">${t.hum == null ? '' : num(t.hum) + ' % Feuchte · '}${t.volt == null ? '' : 'Batterie ' + num(t.volt, 2) + ' V · '}${since(Date.now(), t.seen)}</div>
+      ${spark(recent[mac] || [])}</div>`;
   }).join('') || '<div class="card">Noch kein RuuviTag empfangen. Bluetooth und Standort einschalten.</div>';
 }
 function drawKm() {
@@ -50,18 +49,13 @@ function drawKm() {
 const app = {
   ruuvi(mac, hex) {
     const d = parseRuuvi(hex);
-    if (!d) return;
-    const t = tags[mac] || (tags[mac] = { hist: [] }), now = Date.now();
+    if (!d || isHidden(mac)) return;
+    const t = tags[mac] || (tags[mac] = {}), now = Date.now();
     Object.assign(t, { temp: d.temp, hum: d.hum, volt: d.volt, seen: now });
     if (d.acc) levelSample(mac, d.acc);
-    if (!t.hist.length || now - t.hist[t.hist.length - 1][0] > 300000) {
-      t.hist.push([now, d.temp]);
-      t.hist = t.hist.filter(h => now - h[0] < 48 * 3600000);
-      save();
-    }
+    if (!app.saved || now - app.saved > 300000) { app.saved = now; save(); }     // der Verlauf liegt in der Datenbank
   },
-  message(text) { $('toast').textContent = text; $('toast').style.display = 'block'; clearTimeout(app.timer); app.timer = setTimeout(() => { $('toast').style.display = ''; }, 5000); },
-  status(text) { $('status').textContent = text; }
+  message(text) { $('toast').textContent = text; $('toast').style.display = 'block'; clearTimeout(app.timer); app.timer = setTimeout(() => { $('toast').style.display = ''; }, 5000); }
 };
 function drawMap() {
   if (!map) return;

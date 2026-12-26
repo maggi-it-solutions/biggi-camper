@@ -141,4 +141,49 @@ function shuntValues(d) {
   };
 }
 const duration = m => m < 90 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' Tage';
-if (typeof module !== 'undefined') module.exports = { levelSetup, levelZero, levelNow, levelText, parseShunt, shuntValues, duration, parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating, weatherText, weatherHints };
+
+// --- Diagramm
+function niceScale(min, max, count) {                   // runde Achse mit etwa count Schritten
+  if (max - min < 2) { const m = (min + max) / 2; min = m - 1; max = m + 1; }
+  const raw = (max - min) / count, p = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 5, 10].map(x => x * p).find(x => x >= raw);
+  const lo = Math.floor(min / step + 1e-9), hi = Math.ceil(max / step - 1e-9), ticks = [];
+  for (let i = lo; i <= hi; i++) ticks.push(Math.round(i * step * 100) / 100);
+  return { min: ticks[0], max: ticks[ticks.length - 1], step, ticks };
+}
+function splitGaps(rows, gap) {                         // Luecken ohne Messung nicht verbinden
+  const out = [];
+  rows.forEach((r, i) => { if (!i || r.t - rows[i - 1].t > gap) out.push([]); out[out.length - 1].push(r); });
+  return out;
+}
+function timeTicks(from, to, max) {                     // Ortszeit: volle Stunden, Tage oder Monate
+  const two = n => String(n).padStart(2, '0'), out = [], span = to - from, h = 3600000;
+  const steps = [[2 * h, 'h', 2], [4 * h, 'h', 4], [6 * h, 'h', 6], [24 * h, 'd', 1], [48 * h, 'd', 2], [120 * h, 'd', 5], [240 * h, 'd', 10], [730 * h, 'm', 1], [1460 * h, 'm', 2], [2190 * h, 'm', 3], [4380 * h, 'm', 6], [8760 * h, 'm', 12]];
+  const [, unit, n] = steps.find(s => span / s[0] <= max) || steps[steps.length - 1];
+  const d = new Date(from);
+  d.setMinutes(0, 0, 0); if (unit !== 'h') d.setHours(0); if (unit === 'm') d.setDate(1);
+  if (unit === 'h') d.setHours(Math.ceil(d.getHours() / n) * n); if (unit === 'm') d.setMonth(Math.ceil(d.getMonth() / n) * n);
+  while (d <= to) {
+    if (d >= from) out.push({ t: d.getTime(), text: unit === 'h' ? two(d.getHours()) + ':00' : unit === 'd' ? two(d.getDate()) + '.' + two(d.getMonth() + 1) + '.' : two(d.getMonth() + 1) + '/' + d.getFullYear() });
+    if (unit === 'h') d.setHours(d.getHours() + n); else if (unit === 'd') d.setDate(d.getDate() + n); else d.setMonth(d.getMonth() + n);
+  }
+  return out;
+}
+
+// --- Sensorstatus. level: good, warn, bad, off
+const since = (now, t) => { const m = Math.max(0, Math.round((now - t) / 60000)); return m < 1 ? 'gerade eben' : 'vor ' + (m < 120 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' Tagen'); };
+function sensorStatus(now, on, list, shunt, fix, backup) {
+  const MIN = 60000, chip = (name, text, level) => ({ name, text, level });
+  const block = on.bt === false ? 'Bluetooth aus' : on.perm === false ? 'Standortfreigabe fehlt' : on.loc === false ? 'Standort am Tablet aus' : '';   // ohne Standort liefert Android kein Bluetooth
+  const age = (t, good) => now - t < good ? 'good' : now - t < 24 * 60 * MIN ? 'warn' : 'bad';
+  const lost = list.filter(x => now - x.t >= 20 * MIN).sort((a, b) => a.t - b.t)[0], newest = Math.max(...list.map(x => x.t));
+  const ruuvi = block ? chip('RuuviTags', block, 'bad') : !list.length ? chip('RuuviTags', 'noch keiner', 'off')
+    : lost ? chip('RuuviTags', lost.name + ' ' + since(now, lost.t), age(lost.t, 0)) : chip('RuuviTags', (list.length > 1 ? list.length + ' da, ' : '') + since(now, newest), 'good');
+  const victron = !shunt.key ? chip('Victron', 'nicht eingerichtet', 'off') : block ? chip('Victron', block, 'bad') : !shunt.t ? chip('Victron', 'kein Signal', 'bad') : chip('Victron', since(now, shunt.t), age(shunt.t, 5 * MIN));
+  const net = fix && fix.src !== 'gps';
+  const gps = on.perm === false ? chip('GPS', 'Freigabe fehlt', 'bad') : on.gps === false ? chip('GPS', 'ausgeschaltet', 'bad') : !fix ? chip('GPS', 'noch kein Standort', 'off')
+    : chip('GPS', since(now, fix.t) + (net ? ' über WLAN' : ''), net ? 'off' : age(fix.t, 120 * MIN));
+  const save = !backup.folder ? chip('Sicherung', 'nicht eingerichtet', 'off') : backup.error ? chip('Sicherung', 'fehlgeschlagen', 'bad') : !backup.at ? chip('Sicherung', 'läuft', 'off')
+    : chip('Sicherung', since(now, backup.at), now - backup.at < 48 * 60 * MIN ? 'good' : 'warn');
+  return [ruuvi, victron, gps, save];
+}
+if (typeof module !== 'undefined') module.exports = { niceScale, splitGaps, timeTicks, sensorStatus, levelSetup, levelZero, levelNow, levelText, parseShunt, shuntValues, duration, parseRuuvi, meters, day, emptyState, migrate, syncLegs, setManual, tripKm, pending, sumKm, monthsOf, odometer, addReading, setKm, mountedOn, rating, weatherText, weatherHints };

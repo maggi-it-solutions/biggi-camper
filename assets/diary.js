@@ -13,9 +13,9 @@ let waiting = [];
 function locate(done, fail) {                            // fail bekommt den Grund als Text
   waiting.push({ done, fail });
   if (bridge.locate) bridge.locate();
-  else navigator.geolocation.getCurrentPosition(p => located(p.coords.latitude, p.coords.longitude, Math.round(p.coords.accuracy)), () => locateFailed('Kein Standort gefunden.'), { timeout: 60000 });
+  else navigator.geolocation.getCurrentPosition(p => located(p.coords.latitude, p.coords.longitude, Math.round(p.coords.accuracy), 'netz'), () => locateFailed('Kein Standort gefunden.'), { timeout: 60000 });
 }
-function located(lat, lon, acc) { const w = waiting; waiting = []; w.forEach(x => x.done({ lat, lon }, acc)); }
+function located(lat, lon, acc, src) { try { localStorage.setItem('fix', JSON.stringify({ t: Date.now(), src })); } catch (e) {} const w = waiting; waiting = []; w.forEach(x => x.done({ lat, lon }, acc)); }
 function locateFailed(reason) { const w = waiting; waiting = []; w.forEach(x => x.fail(reason)); }
 
 // --- Formular. Der Entwurf wird laufend gesichert, weil Android die App waehrend der Kamera beenden kann.
@@ -189,7 +189,7 @@ window.addEventListener('online', resolveRoutes);
 setInterval(() => { if (pending(state).length) resolveRoutes(); }, 600000);
 
 // --- Sicherung und Ergebnisse aus Android
-$('expBtn').onclick = () => bridge.exportBackup(JSON.stringify({ app: 'BIGGI', version: 1, state }), 'BIGGI-Tagebuch-' + day(new Date()) + '.zip');
+$('expBtn').onclick = () => bridge.exportBackup(backupJson(), 'BIGGI-Tagebuch-' + day(new Date()) + '.zip');
 $('impBtn').onclick = () => bridge.importBackup();
 function pendingReady() {
   const photo = bridge.takePending('photo'), backup = bridge.takePending('import');
@@ -209,7 +209,8 @@ function restore(text) {
   if (!confirm('Sicherung mit ' + s.trips.length + ' Reisen einspielen? Alle jetzigen Einträge werden ersetzt.')) return;
   Object.keys(state).forEach(k => delete state[k]);
   Object.assign(state, s);
-  closeForm(); changed(); app.message('Sicherung eingespielt');
+  bridge.restoreReadings(); for (const m of Object.keys(tags)) if (isHidden(m)) delete tags[m];
+  closeForm(); changed(); refresh(); app.message('Sicherung eingespielt');
 }
 function changed() { save(); redraw(); resolveRoutes(); }
 function redraw() { drawDiary(); drawKm(); drawMap(); }
